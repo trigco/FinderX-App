@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -179,7 +180,7 @@ private fun PlaceholderNative(onOpenConsole: () -> Unit) {
 // ------------------------------------------------------------------ shared
 
 @Composable
-private fun FxCard(content: @Composable Column.() -> Unit) {
+private fun FxCard(content: @Composable ColumnScope.() -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = NxSurface),
         shape = RoundedCornerShape(18.dp),
