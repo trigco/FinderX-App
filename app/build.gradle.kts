@@ -13,7 +13,7 @@ android {
         applicationId = "com.finderx.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
+        versionCode = 5
         versionName = "6.0.39"
 
     }
@@ -68,6 +68,7 @@ chaquopy {
         pip {
             install("requests==2.32.4")
             install("openpyxl==3.1.5")
+            install("PySocks==1.7.1")
         }
     }
 }
