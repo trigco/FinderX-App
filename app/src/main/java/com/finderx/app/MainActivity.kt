@@ -106,12 +106,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab { Home, Console, Settings }
+private enum class Tab { Home, Tools, Console, Settings }
 
 @Composable
 private fun FinderApp() {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(Tab.Home) }
+    var toolRoute by remember { mutableStateOf<ToolDef?>(null) }
     val prefs = remember { context.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE) }
     var fontSize by remember { mutableFloatStateOf(prefs.getFloat("font_size_v2", 10.5f)) }
     remember {
@@ -130,6 +131,12 @@ private fun FinderApp() {
                     onClick = { tab = Tab.Home },
                     icon = { Icon(painterResource(R.drawable.ic_nav_home), contentDescription = "Home") },
                     label = { Text("Home") },
+                )
+                NavigationBarItem(
+                    selected = tab == Tab.Tools,
+                    onClick = { tab = Tab.Tools },
+                    icon = { Icon(painterResource(R.drawable.ic_nav_grid), contentDescription = "Tools") },
+                    label = { Text("Tools") },
                 )
                 NavigationBarItem(
                     selected = tab == Tab.Console,
@@ -153,7 +160,35 @@ private fun FinderApp() {
                 .background(Color.Black)
         ) {
             when (tab) {
-                Tab.Home -> HomeScreen(onOpenConsole = { tab = Tab.Console })
+                Tab.Home -> HomeScreen(
+                    onOpenTools = { tab = Tab.Tools },
+                    onOpenTool = { tool ->
+                        if (tool.id == "appsettings") {
+                            tab = Tab.Settings
+                        } else {
+                            toolRoute = tool
+                            tab = Tab.Tools
+                        }
+                    },
+                )
+                Tab.Tools -> {
+                    val route = toolRoute
+                    if (route == null) {
+                        ToolsScreen(onOpen = { tool ->
+                            if (tool.id == "appsettings") tab = Tab.Settings else toolRoute = tool
+                        })
+                    } else {
+                        BackHandler { toolRoute = null }
+                        NativeToolScreen(
+                            tool = route,
+                            onBack = { toolRoute = null },
+                            onOpenConsole = {
+                                FinderSession.start(context)
+                                tab = Tab.Console
+                            },
+                        )
+                    }
+                }
                 Tab.Console -> ConsoleScreen(
                     fontSize = fontSize,
                     onExitToHome = { tab = Tab.Home },
@@ -173,7 +208,7 @@ private fun FinderApp() {
 // ---------------------------------------------------------------- Home
 
 @Composable
-private fun HomeScreen(onOpenConsole: () -> Unit) {
+private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
     val context = LocalContext.current
     var snap by remember { mutableStateOf(NetworkBridge.snapshot(context)) }
     LaunchedEffect(Unit) {
@@ -234,7 +269,7 @@ private fun HomeScreen(onOpenConsole: () -> Unit) {
                     )
                 }
                 Text(
-                    "Android থেকে সরাসরি পড়া — কোনো guess না",
+                    "Read directly from Android — no guessing",
                     color = FinderMuted,
                     fontSize = 12.sp,
                 )
@@ -242,27 +277,21 @@ private fun HomeScreen(onOpenConsole: () -> Unit) {
         }
 
         Button(
-            onClick = {
-                FinderSession.start(context)
-                onOpenConsole()
-            },
+            onClick = onOpenTools,
             colors = ButtonDefaults.buttonColors(containerColor = FinderGreen, contentColor = Color.Black),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
         ) {
-            Text(if (running) "Console খোলো — FinderX চলছে" else "FinderX চালু করো", fontWeight = FontWeight.Bold)
+            Text("Open Tools — native UI", fontWeight = FontWeight.Bold)
         }
 
-        Text("Tools", fontWeight = FontWeight.Bold)
-        val tools = listOf(
-            "Network Scanner", "DNS Resolver Pro",
-            "CDN Finder", "Dosu Finder",
-            "Provider DB", "Scan History",
-        )
+        Text("Quick tools", fontWeight = FontWeight.Bold)
+        val quickIds = listOf("scan", "dnstest", "cdn", "dosu", "providers", "history")
+        val quickTools = quickIds.mapNotNull { id -> ALL_TOOLS.firstOrNull { it.id == id } }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            tools.chunked(2).forEach { rowTools ->
+            quickTools.chunked(2).forEach { rowTools ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     rowTools.forEach { tool ->
                         Card(
@@ -270,13 +299,10 @@ private fun HomeScreen(onOpenConsole: () -> Unit) {
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable {
-                                    FinderSession.start(context)
-                                    onOpenConsole()
-                                },
+                                .clickable { onOpenTool(tool) },
                         ) {
                             Text(
-                                tool,
+                                tool.title,
                                 Modifier.padding(horizontal = 14.dp, vertical = 18.dp),
                                 fontWeight = FontWeight.Medium,
                             )
@@ -402,7 +428,7 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                if (running) "● চলছে" else "○ বন্ধ",
+                if (running) "● Running" else "○ Stopped",
                 color = if (running) FinderGreen else FinderMuted,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
@@ -427,7 +453,7 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("FinderX engine বন্ধ আছে", color = FinderMuted)
+                    Text("FinderX engine is off", color = FinderMuted)
                     Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = { FinderSession.start(context) },
@@ -436,7 +462,7 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
                             contentColor = Color.Black,
                         ),
                         shape = RoundedCornerShape(14.dp),
-                    ) { Text("চালু করো", fontWeight = FontWeight.Bold) }
+                    ) { Text("Start", fontWeight = FontWeight.Bold) }
                 }
             } else {
                 LazyColumn(
@@ -482,7 +508,7 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
                     value = input,
                     onValueChange = { input = it },
                     singleLine = true,
-                    placeholder = { Text("এখানে লিখে Enter…") },
+                    placeholder = { Text("Type here, then Send…") },
                     modifier = Modifier.weight(1f),
                 )
                 Button(
@@ -513,7 +539,7 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Session শেষ", color = FinderMuted, fontSize = 13.sp)
+                Text("Session ended", color = FinderMuted, fontSize = 13.sp)
                 Spacer(Modifier.weight(1f))
                 Button(
                     onClick = { FinderSession.start(context) },
@@ -522,7 +548,7 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
                         contentColor = Color.Black,
                     ),
                     shape = RoundedCornerShape(12.dp),
-                ) { Text("আবার চালু করো", fontWeight = FontWeight.Bold) }
+                ) { Text("Start again", fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -556,7 +582,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                     val tree = DocumentFile.fromTreeUri(context, uri)
                     if (tree != null) copyTreeIn(context, tree, dataDir)
                     FinderSession.console.append(
-                        "\r\n[App] আগের data import হয়েছে। Session restart করলে history/DB দেখা যাবে।\r\n"
+                        "\r\n[App] Old data imported. Restart the session to see history/DB.\r\n"
                     )
                 } catch (e: Exception) {
                     FinderSession.console.append("\r\n[App] Data import failed: ${e.message}\r\n")
@@ -573,7 +599,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                     val tree = DocumentFile.fromTreeUri(context, uri)
                     val dest = tree?.createDirectory("finderx_data") ?: tree
                     if (dest != null) copyDirOut(context, dataDir, dest)
-                    FinderSession.console.append("\r\n[App] Data backup হয়ে গেছে।\r\n")
+                    FinderSession.console.append("\r\n[App] Data backup done.\r\n")
                 } catch (e: Exception) {
                     FinderSession.console.append("\r\n[App] Backup failed: ${e.message}\r\n")
                 }
@@ -604,7 +630,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                     steps = 15,
                 )
                 Text(
-                    "Font ছোট করলে এক লাইনে বেশি column আসবে (Termux-এর মতো)। FinderX 6.0.39 · Python engine inside the app · Termux লাগে না",
+                    "A smaller font fits more columns per line (like Termux). FinderX 6.0.39 · Python engine inside the app · no Termux needed",
                     color = FinderMuted,
                     fontSize = 12.sp,
                 )
@@ -619,21 +645,21 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Data — history, Provider DB, exports", fontWeight = FontWeight.Bold)
                 Text(
-                    "তোমার সব data app-এর ভেতরে থাকে আর engine update হলেও মুছে যায় না — Termux-এর মতোই, .py বদলালেও database থেকে যায়। Termux থেকে পুরনো data আনতে: আগে Termux-এ finderx_data folder টা Download-এ copy করো, তারপর এখানে ওই folder টা বেছে দাও।",
+                    "All your data lives inside the app and survives engine updates — like Termux, where the database stays when the .py changes. To bring old Termux data: copy the finderx_data folder to Download in Termux first, then pick that folder here.",
                     color = FinderMuted,
                     fontSize = 13.sp,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { importDataLauncher.launch(null) }) {
-                        Text("আগের data import")
+                        Text("Import old data")
                     }
                     OutlinedButton(onClick = { backupLauncher.launch(null) }) {
-                        Text("Data backup")
+                        Text("Back up data")
                     }
                     TextButton(onClick = { refreshKey++ }) { Text("Refresh") }
                 }
                 if (exportFiles.isEmpty()) {
-                    Text("এখনো কোনো file নেই", color = FinderMuted, fontSize = 13.sp)
+                    Text("No files yet", color = FinderMuted, fontSize = 13.sp)
                 } else {
                     exportFiles.forEach { file ->
                         Row(
@@ -666,9 +692,9 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("লম্বা scan-এর জন্য", fontWeight = FontWeight.Bold)
+                Text("For long scans", fontWeight = FontWeight.Bold)
                 Text(
-                    "Battery optimization বন্ধ রাখলে Android scan মাঝপথে থামাতে পারবে না।",
+                    "Turn off battery optimization so Android cannot stop a scan halfway.",
                     color = FinderMuted,
                     fontSize = 13.sp,
                 )
@@ -684,7 +710,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                         } catch (ignored: Exception) {
                         }
                     }
-                }) { Text("Battery optimization সেটিং খোলো") }
+                }) { Text("Open battery settings") }
             }
         }
     }
