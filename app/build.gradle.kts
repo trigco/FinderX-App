@@ -16,9 +16,6 @@ android {
         versionCode = 1
         versionName = "6.0.39"
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
     }
 
     splits {
