@@ -1,6 +1,12 @@
 package com.finderx.app
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,24 +70,24 @@ data class ToolDef(val id: String, val title: String, val sub: String, val nativ
 
 val ALL_TOOLS = listOf(
     ToolDef("scan", "Network Scanner", "IP · CIDR · range · wildcard · domain", true),
-    ToolDef("import", "Import & Scan File", "TXT / JSON / CSV / XLSX targets", false),
+    ToolDef("import", "Import & Scan File", "TXT / JSON / CSV / XLSX targets", true),
     ToolDef("scan", "Wildcard Range Scan", "e.g. 104.42.1xx.2xx", true),
-    ToolDef("providercidr", "Provider CIDR Ranges", "Scan a provider's official ranges", false),
+    ToolDef("providercidr", "Provider CIDR Ranges", "Scan a provider's official ranges", true),
     ToolDef("response", "Response Analyzer Pro", "One-shot HTTP/HTTPS check", true),
-    ToolDef("cdn", "CDN / Content Delivery", "Find the CDN behind a site", false),
-    ToolDef("reverse", "Reverse IP / Domain Lookup", "Co-hosted domains on an IP", false),
-    ToolDef("ports", "Port Scanner", "TCP / UDP port checks", false),
+    ToolDef("cdn", "CDN / Content Delivery", "Find the CDN behind a site", true),
+    ToolDef("reverse", "Reverse IP / Domain Lookup", "Co-hosted domains on an IP", true),
+    ToolDef("ports", "Port Scanner", "TCP / UDP port checks", true),
     ToolDef("dnslookup", "DNS Lookup Pro", "All record types + DNSSEC", true),
     ToolDef("whois", "WHOIS Pro", "RDAP · ASN · geo · PTR", true),
-    ToolDef("subdomains", "Subdomain Finder", "Passive sources + brute force", false),
-    ToolDef("dosu", "Dosu — Deep Keyword Finder", "Hosts matching a keyword", false),
+    ToolDef("subdomains", "Subdomain Finder", "Passive sources + brute force", true),
+    ToolDef("dosu", "Dosu — Deep Keyword Finder", "Hosts matching a keyword", true),
     ToolDef("sync", "Sync Provider CIDRs", "Refresh built-in provider ranges", false),
     ToolDef("providers", "Provider CIDR Database", "External provider intelligence", true),
     ToolDef("history", "Scan History", "Everything you ran, newest first", true),
     ToolDef("appsettings", "Settings", "App + engine settings", true),
     ToolDef("dnstest", "DNS Resolver Pro", "UDP / DoH / DoT resolver tests", true),
-    ToolDef("saved", "Saved Scans", "Resume checkpoints", false),
-    ToolDef("rules", "Custom CDN / Provider Rules", "Your own detection rules", false),
+    ToolDef("saved", "Saved Scans", "Resume checkpoints", true),
+    ToolDef("rules", "Custom CDN / Provider Rules", "Your own detection rules", true),
     ToolDef("providers", "External Provider DB", "Lookup + provider list", true),
 )
 
@@ -131,7 +138,12 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
 }
 
 @Composable
-fun NativeToolScreen(tool: ToolDef, onBack: () -> Unit, onOpenConsole: () -> Unit) {
+fun NativeToolScreen(
+    tool: ToolDef,
+    onBack: () -> Unit,
+    onOpenConsole: () -> Unit,
+    onOpenTool: (ToolDef) -> Unit = {},
+) {
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
@@ -142,14 +154,31 @@ fun NativeToolScreen(tool: ToolDef, onBack: () -> Unit, onOpenConsole: () -> Uni
             TextButton(onClick = onBack) { Text("‹ Tools") }
             Text(tool.title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
         }
+        val openScanner = { onOpenTool(ALL_TOOLS.first { it.id == "scan" }) }
         when (tool.id) {
             "scan" -> ScanNative()
+            "import" -> ImportNative(onStarted = openScanner)
+            "providercidr" -> ProviderCidrNative(onStarted = openScanner)
+            "cdn" -> CdnNative()
+            "reverse" -> ReverseNative()
+            "ports" -> PortScanNative()
+            "subdomains" -> HostListNative(
+                title = "Subdomain Finder", hint = "Domain, e.g. example.com",
+                button = "Find subdomains", apiFn = "subdomains", resultKey = "hosts",
+            )
+            "dosu" -> HostListNative(
+                title = "Dosu — Deep Keyword Finder", hint = "Keyword, e.g. robi",
+                button = "Search", apiFn = "dosu", resultKey = "hosts",
+            )
             "dnstest" -> DnsTestNative()
             "dnslookup" -> DnsLookupNative()
             "whois" -> WhoisNative()
             "response" -> ResponseNative()
             "providers" -> ProvidersNative()
             "history" -> HistoryNative()
+            "saved" -> SavedNative(onResume = openScanner)
+            "rules" -> RulesNative()
+            "appsettings" -> EngineSettingsNative()
             else -> PlaceholderNative(onOpenConsole)
         }
     }
@@ -261,7 +290,14 @@ private fun ScanNative() {
     val api = rememberApi()
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var targets by remember { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
+    var targets by remember {
+        mutableStateOf(
+            com.finderx.app.python.FinderSession.pendingText.also {
+                com.finderx.app.python.FinderSession.pendingText = null
+            } ?: ""
+        )
+    }
     var selected by remember { mutableStateOf(setOf("http", "https")) }
     var threads by remember { mutableStateOf(50f) }
     var running by remember { mutableStateOf(false) }
@@ -308,10 +344,19 @@ private fun ScanNative() {
                 OutlinedTextField(
                     value = targets,
                     onValueChange = { targets = it },
-                    label = { Text("Targets — IP, CIDR, range, wildcard, domain (one per line)") },
+                    label = { Text("Targets") },
+                    placeholder = { Text("IP, CIDR, range, wildcard, domain — one per line", fontSize = 12.sp) },
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let { pasted ->
+                            targets = if (targets.isBlank()) pasted else targets.trimEnd() + "\n" + pasted
+                        }
+                    }) { Text("Paste", fontSize = 12.sp) }
+                    TextButton(onClick = { targets = "" }) { Text("Clear", fontSize = 12.sp) }
+                }
                 Text("Protocols", color = NxMuted, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PROTOCOLS.take(5).forEach { p ->
@@ -347,6 +392,7 @@ private fun ScanNative() {
                                     total = res.optInt("total")
                                     done = 0; hitsCount = 0; errors = 0; hits = emptyList()
                                     running = true
+                                    com.finderx.app.python.FinderSession.startNativeScanWatch(ctx)
                                 } else {
                                     error = res.optString("error", "could not start")
                                 }
@@ -378,6 +424,36 @@ private fun ScanNative() {
                         }) { Text("Share hits") }
                     }
                 }
+                if (hits.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = {
+                            val text = hits.joinToString("\n") { h ->
+                                "%s://%s:%s %s %s".format(
+                                    h.optString("scheme"), h.optString("host"), h.optString("port"),
+                                    h.optString("code"),
+                                    h.optString("provider").ifBlank { h.optString("cdn") },
+                                )
+                            }
+                            clipboard.setText(AnnotatedString(text))
+                        }) { Text("Copy all", fontSize = 12.sp) }
+                        listOf("txt", "json", "csv").forEach { fmt ->
+                            TextButton(onClick = {
+                                scope.launch {
+                                    val res = api("scan_export", arrayOf(fmt))
+                                    if (res.optBoolean("ok")) {
+                                        val files = res.optJSONArray("files")
+                                        val path = files?.optString(0).orEmpty()
+                                        if (path.isNotBlank()) shareFile(ctx, path)
+                                    } else {
+                                        error = res.optString("error", "export failed")
+                                    }
+                                }
+                            }) { Text("Export .${fmt}", fontSize = 12.sp) }
+                        }
+                    }
+                    Text("Tap a result to copy it. Exports are written by the engine into the results folder and can also be shared from Settings → Data.",
+                        color = NxMuted, fontSize = 11.sp)
+                }
                 ErrorCard(error)
                 if (total > 0) {
                     LinearProgressIndicator(
@@ -396,7 +472,17 @@ private fun ScanNative() {
             Card(
                 colors = CardDefaults.cardColors(containerColor = NxSurface),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        clipboard.setText(
+                            AnnotatedString(
+                                "%s://%s:%s".format(
+                                    h.optString("scheme"), h.optString("host"), h.optString("port"),
+                                )
+                            )
+                        )
+                    },
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -647,7 +733,7 @@ private fun WhoisNative() {
                                 if (rdap != null) {
                                     for (k in listOf("name", "handle", "type", "country", "status", "range", "port43")) {
                                         val v = rdap.optString(k)
-                                        if (v.isNotBlank()) out.add(k.replaceFirstChar { it.uppercase() } to v)
+                                        if (v.isNotBlank()) out.add(k.replaceFirstChar { it.uppercaseChar() } to v)
                                     }
                                     val events = rdap.optJSONObject("events")
                                     if (events != null) {
@@ -791,8 +877,10 @@ private fun ProvidersNative() {
     var lookup by remember { mutableStateOf<JSONObject?>(null) }
     var providers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
+    var syncing by remember { mutableStateOf(false) }
+    var syncNote by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    suspend fun reloadProviders() {
         val res = api("providers", emptyArray())
         if (res.optBoolean("ok")) {
             val arr = res.optJSONArray("providers")
@@ -800,6 +888,8 @@ private fun ProvidersNative() {
         }
         loaded = true
     }
+
+    LaunchedEffect(Unit) { reloadProviders() }
 
     LazyColumn(
         Modifier
@@ -838,12 +928,45 @@ private fun ProvidersNative() {
             }
         }
         item {
+            FxCard {
+                Text("External provider database", fontWeight = FontWeight.Bold)
+                Text(
+                    "Downloads every provider's official CIDR feeds into the local database. Takes a while — keep the app open.",
+                    color = NxMuted, fontSize = 12.sp,
+                )
+                Button(
+                    onClick = {
+                        syncing = true; syncNote = null; error = null
+                        scope.launch {
+                            val res = api("providers_sync", emptyArray())
+                            syncing = false
+                            if (res.optBoolean("ok")) {
+                                val s = res.optJSONObject("summary")
+                                syncNote = "Sync done — updated ${s?.optInt("updated") ?: 0} · " +
+                                    "unchanged ${s?.optInt("unchanged") ?: 0} · " +
+                                    "failed ${(s?.optJSONArray("failed")?.length() ?: 0)}"
+                                reloadProviders()
+                            } else {
+                                error = res.optString("error", "sync failed")
+                            }
+                        }
+                    },
+                    enabled = !syncing,
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text(if (syncing) "Syncing…" else "Sync provider DB now", fontWeight = FontWeight.Bold) }
+                BusyRow(syncing)
+                syncNote?.let { Text(it, color = NxGreen, fontSize = 12.sp) }
+                ErrorCard(error)
+            }
+        }
+        item {
             Text("Synced providers — ${providers.size}", fontWeight = FontWeight.Bold)
         }
         if (loaded && providers.isEmpty()) {
             item {
                 Text(
-                    "No providers synced yet. Sync runs from the Provider DB tools — the native sync screen lands in the next round; the Console tool works today.",
+                    "No providers synced yet — use the sync button above.",
                     color = NxMuted, fontSize = 13.sp,
                 )
             }
@@ -860,10 +983,920 @@ private fun ProvidersNative() {
     }
 }
 
-// ------------------------------------------------------------------ history
+// ------------------------------------------------------------------ shared helpers
+
+/** Share a file the engine wrote (results, exports) via the FileProvider. */
+private fun shareFile(ctx: Context, path: String) {
+    try {
+        val file = File(path)
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
+        val mime = when (file.extension.lowercase()) {
+            "json" -> "application/json"
+            "csv" -> "text/csv"
+            else -> "text/plain"
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(
+            Intent.createChooser(intent, "Share file").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (e: Exception) {
+        // FileProvider path not covering the file — nothing else sensible to do
+    }
+}
 
 @Composable
-private fun HistoryNative() {
+private fun ProtocolPicker(selected: Set<String>, onChange: (Set<String>) -> Unit) {
+    Text("Protocols", color = NxMuted, fontSize = 12.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PROTOCOLS.take(5).forEach { p ->
+            FilterChip(
+                selected = p in selected,
+                onClick = { onChange(if (p in selected) selected - p else selected + p) },
+                label = { Text(p.uppercase(), fontSize = 12.sp) },
+            )
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PROTOCOLS.drop(5).forEach { p ->
+            FilterChip(
+                selected = p in selected,
+                onClick = { onChange(if (p in selected) selected - p else selected + p) },
+                label = { Text(p.uppercase(), fontSize = 12.sp) },
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------ import & scan
+
+@Composable
+private fun ImportNative(onStarted: () -> Unit) {
+    val api = rememberApi()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pickedName by remember { mutableStateOf<String?>(null) }
+    var pickedPath by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf(setOf("http", "https")) }
+    var threads by remember { mutableStateOf(50f) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val name = (uri.lastPathSegment ?: "import").substringAfterLast('/').ifBlank { "import" }
+            val dest = withContext(Dispatchers.IO) {
+                val dir = File(ctx.filesDir, "finderx/imports").apply { mkdirs() }
+                val out = File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                try {
+                    ctx.contentResolver.openInputStream(uri)?.use { input ->
+                        out.outputStream().use { input.copyTo(it) }
+                    }
+                    out
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            if (dest != null) {
+                pickedName = name
+                pickedPath = dest.absolutePath
+                error = null
+            } else {
+                error = "could not read that file"
+            }
+        }
+    }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            FxCard {
+                Text("Import a target file — the engine's smart parser reads TXT, JSON, CSV, TSV and XLSX and pulls out IPs, CIDRs, ranges and domains.",
+                    color = NxMuted, fontSize = 12.sp)
+                OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) {
+                    Text("Pick a file")
+                }
+                pickedName?.let { Text("Selected: $it", fontSize = 13.sp) }
+                ProtocolPicker(selected) { selected = it }
+                Text("Threads — ${threads.toInt()}", color = NxMuted, fontSize = 12.sp)
+                Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..200f)
+                Button(
+                    onClick = {
+                        val path = pickedPath ?: return@Button
+                        busy = true; error = null; note = null
+                        scope.launch {
+                            val res = api(
+                                "scan_start_file",
+                                arrayOf(path, JSONArray(selected.toList()).toString(), threads.toInt()),
+                            )
+                            busy = false
+                            if (res.optBoolean("ok")) {
+                                note = "${res.optInt("targets")} targets · ${res.optInt("total")} checks — opening the Scanner…"
+                                com.finderx.app.python.FinderSession.startNativeScanWatch(ctx)
+                                onStarted()
+                            } else {
+                                error = res.optString("error", "could not start")
+                            }
+                        }
+                    },
+                    enabled = !busy && pickedPath != null && selected.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("Start scan", fontWeight = FontWeight.Bold) }
+                BusyRow(busy)
+                note?.let { Text(it, color = NxGreen, fontSize = 12.sp) }
+                ErrorCard(error)
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ provider CIDR scan
+
+@Composable
+private fun ProviderCidrNative(onStarted: () -> Unit) {
+    val api = rememberApi()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var builtin by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var external by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selected by remember { mutableStateOf(setOf("http", "https")) }
+    var threads by remember { mutableStateOf(50f) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val b = api("providers_builtin", emptyArray())
+        if (b.optBoolean("ok")) {
+            val arr = b.optJSONArray("providers")
+            if (arr != null) builtin = (0 until arr.length()).map { arr.getJSONObject(it) }
+        }
+        val e = api("providers", emptyArray())
+        if (e.optBoolean("ok")) {
+            val arr = e.optJSONArray("providers")
+            if (arr != null) external = (0 until arr.length()).map { arr.getJSONObject(it) }
+        }
+    }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            FxCard {
+                Text("Pick providers, then scan their whole CIDR ranges. Ranges can be millions of IPs — watch the total on the Scanner screen and stop anytime.",
+                    color = NxMuted, fontSize = 12.sp)
+                ProtocolPicker(selected) { selected = it }
+                Text("Threads — ${threads.toInt()}", color = NxMuted, fontSize = 12.sp)
+                Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..200f)
+                Button(
+                    onClick = {
+                        busy = true; error = null
+                        scope.launch {
+                            val res = api(
+                                "scan_start_providers",
+                                arrayOf(
+                                    JSONArray(chosen.toList()).toString(),
+                                    JSONArray(selected.toList()).toString(),
+                                    threads.toInt(),
+                                ),
+                            )
+                            busy = false
+                            if (res.optBoolean("ok")) {
+                                com.finderx.app.python.FinderSession.startNativeScanWatch(ctx)
+                                onStarted()
+                            } else {
+                                error = res.optString("error", "could not start")
+                            }
+                        }
+                    },
+                    enabled = !busy && chosen.isNotEmpty() && selected.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("Scan selected ranges", fontWeight = FontWeight.Bold) }
+                BusyRow(busy)
+                ErrorCard(error)
+            }
+        }
+        item { Text("Built-in providers", fontWeight = FontWeight.Bold) }
+        items(builtin) { p ->
+            val key = p.optString("key")
+            FxCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(p.optString("name"), fontWeight = FontWeight.Medium)
+                        Text("${p.optInt("v4")} IPv4 ranges · ${p.optInt("v6")} IPv6", color = NxMuted, fontSize = 12.sp)
+                    }
+                    Switch(
+                        checked = key in chosen,
+                        onCheckedChange = { on -> chosen = if (on) chosen + key else chosen - key },
+                    )
+                }
+            }
+        }
+        if (external.isNotEmpty()) {
+            item { Text("Synced external providers", fontWeight = FontWeight.Bold) }
+            items(external) { p ->
+                val key = "ext:" + p.optString("slug")
+                FxCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(p.optString("name"), fontWeight = FontWeight.Medium)
+                            Text("${p.optInt("ipv4")} IPv4 ranges · ${p.optInt("ipv6")} IPv6", color = NxMuted, fontSize = 12.sp)
+                        }
+                        Switch(
+                            checked = key in chosen,
+                            onCheckedChange = { on -> chosen = if (on) chosen + key else chosen - key },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ port scan
+
+@Composable
+private fun PortScanNative() {
+    val api = rememberApi()
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var target by remember { mutableStateOf("") }
+    var ports by remember { mutableStateOf("80, 443, 8000-8100") }
+    var udp by remember { mutableStateOf(false) }
+    var running by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf(0) }
+    var total by remember { mutableStateOf(0) }
+    var hits by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        while (true) {
+            val p = api("port_scan_poll", emptyArray())
+            done = p.optInt("done"); total = p.optInt("total")
+            val arr = p.optJSONArray("hits")
+            if (arr != null) hits = (0 until arr.length()).map { arr.getJSONObject(it) }
+            if (!p.optBoolean("running")) {
+                running = false
+                break
+            }
+            delay(600)
+        }
+    }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            FxCard {
+                OutlinedTextField(
+                    value = target, onValueChange = { target = it },
+                    label = { Text("Target — IP or domain") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = ports, onValueChange = { ports = it },
+                    label = { Text("Ports — e.g. 80,443 or 1-1024") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = !udp, onClick = { udp = false }, label = { Text("TCP") })
+                    FilterChip(selected = udp, onClick = { udp = true }, label = { Text("UDP") })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            error = null
+                            scope.launch {
+                                val params = JSONObject()
+                                    .put("target", target.trim())
+                                    .put("ports", ports.trim())
+                                    .put("udp", udp)
+                                    .put("threads", 100)
+                                val res = api("port_scan_start", arrayOf(params.toString()))
+                                if (res.optBoolean("ok")) {
+                                    total = res.optInt("total"); done = 0; hits = emptyList()
+                                    running = true
+                                } else {
+                                    error = res.optString("error", "could not start")
+                                }
+                            }
+                        },
+                        enabled = !running && target.isNotBlank() && ports.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                        shape = RoundedCornerShape(12.dp),
+                    ) { Text("Start scan", fontWeight = FontWeight.Bold) }
+                    if (running) {
+                        OutlinedButton(onClick = { scope.launch { api("port_scan_stop", emptyArray()) } }) {
+                            Text("Stop")
+                        }
+                    }
+                }
+                ErrorCard(error)
+                if (total > 0) {
+                    LinearProgressIndicator(
+                        progress = { if (total > 0) done.toFloat() / total else 0f },
+                        color = NxGreen,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("$done / $total ports · ${hits.size} open", color = NxMuted, fontSize = 12.sp)
+                }
+            }
+        }
+        items(hits) { h ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NxSurface),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { clipboard.setText(AnnotatedString("${h.optInt("port")}")) },
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("${h.optInt("port")}/${h.optString("proto", "tcp")}",
+                        fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        listOf(h.optString("service"), h.optString("banner"), "${h.optDouble("ms", 0.0)} ms")
+                            .filter { it.isNotBlank() && it != "0.0 ms" }.joinToString(" · "),
+                        color = NxMuted, fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ reverse lookup
+
+@Composable
+private fun ReverseNative() {
+    val api = rememberApi()
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var query by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var res by remember { mutableStateOf<JSONObject?>(null) }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            FxCard {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    label = { Text("IP address or domain") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = {
+                        busy = true; error = null; res = null
+                        scope.launch {
+                            val r = api("reverse_lookup", arrayOf(query.trim()))
+                            busy = false
+                            if (r.optBoolean("ok")) res = r
+                            else error = r.optString("error", "lookup failed")
+                        }
+                    },
+                    enabled = !busy && query.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("Look up", fontWeight = FontWeight.Bold) }
+                BusyRow(busy)
+                ErrorCard(error)
+                res?.let { r ->
+                    Kv("IP", r.optString("ip"))
+                    if (r.optString("ptr").isNotBlank()) Kv("PTR", r.optString("ptr"))
+                    r.optJSONObject("asn")?.let { asn ->
+                        val holder = asn.optString("holder").ifBlank { asn.optString("org") }
+                        if (holder.isNotBlank()) Kv("ASN / Org", listOf(asn.optString("asn"), holder).filter { it.isNotBlank() }.joinToString(" · "))
+                    }
+                    r.optJSONObject("geo")?.let { geo ->
+                        val place = listOf(geo.optString("city"), geo.optString("country")).filter { it.isNotBlank() }.joinToString(", ")
+                        if (place.isNotBlank()) Kv("Location", place)
+                    }
+                }
+            }
+        }
+        res?.optJSONArray("hosts")?.let { arr ->
+            item { Text("Domains on this IP — ${arr.length()}", fontWeight = FontWeight.Bold) }
+            items((0 until arr.length()).map { arr.optString(it) }) { host ->
+                FxCard {
+                    Text(host, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { clipboard.setText(AnnotatedString(host)) })
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ CDN finder
+
+@Composable
+private fun CdnNative() {
+    val api = rememberApi()
+    val scope = rememberCoroutineScope()
+    var host by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var note by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            FxCard {
+                OutlinedTextField(
+                    value = host, onValueChange = { host = it },
+                    label = { Text("Domain, e.g. example.com") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Builds the site's content-delivery graph — the page, its resource hosts and CNAME chain — and fingerprints each host's CDN, provider and ASN.",
+                    color = NxMuted, fontSize = 12.sp)
+                Button(
+                    onClick = {
+                        busy = true; error = null; rows = emptyList(); note = null
+                        scope.launch {
+                            val r = api("cdn_check", arrayOf(host.trim()))
+                            busy = false
+                            if (r.optBoolean("ok")) {
+                                val arr = r.optJSONArray("hosts")
+                                if (arr != null) rows = (0 until arr.length()).map { arr.getJSONObject(it) }
+                                if (!r.optBoolean("doc_ok")) {
+                                    note = r.optString("error", "The site itself could not be fetched.")
+                                }
+                            } else {
+                                error = r.optString("error", "check failed")
+                            }
+                        }
+                    },
+                    enabled = !busy && host.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("Analyze", fontWeight = FontWeight.Bold) }
+                BusyRow(busy)
+                note?.let { Text(it, color = NxMuted, fontSize = 12.sp) }
+                ErrorCard(error)
+            }
+        }
+        items(rows) { r ->
+            FxCard {
+                Row(Modifier.fillMaxWidth()) {
+                    Text(r.optString("host"), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    val cdn = r.optString("cdn")
+                    if (cdn.isNotBlank() && cdn != "—") {
+                        Text(cdn, color = NxGreen, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+                val bits = listOf(
+                    r.optString("ip"),
+                    r.optString("provider"),
+                    r.optString("asn_holder"),
+                    r.optString("confidence_level").takeIf { it.isNotBlank() }?.let { "confidence: $it" } ?: "",
+                ).filter { it.isNotBlank() }
+                if (bits.isNotEmpty()) Text(bits.joinToString(" · "), color = NxMuted, fontSize = 12.sp)
+                val cname = r.opt("cname")
+                if (cname != null && cname.toString() !in listOf("null", "[]", "\"\"")) {
+                    Text("CNAME: ${cname.toString().take(160)}", color = NxMuted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ subdomains / Dosu
+
+@Composable
+private fun HostListNative(title: String, hint: String, button: String, apiFn: String, resultKey: String) {
+    val api = rememberApi()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var query by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var hosts by remember { mutableStateOf<List<String>>(emptyList()) }
+    var sources by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            FxCard {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    label = { Text(hint) }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Passive sources only — certificate logs, search indexes and archives. Nothing touches the target directly.",
+                    color = NxMuted, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            busy = true; error = null; hosts = emptyList(); sources = null
+                            scope.launch {
+                                val r = api(apiFn, arrayOf(query.trim()))
+                                busy = false
+                                if (r.optBoolean("ok")) {
+                                    val arr = r.optJSONArray(resultKey)
+                                    if (arr != null) hosts = (0 until arr.length()).map { arr.optString(it) }
+                                    val bs = r.optJSONObject("by_source")
+                                    if (bs != null) {
+                                        sources = bs.keys().asSequence()
+                                            .map { k -> "$k: ${bs.optInt(k)}" }
+                                            .filter { !it.endsWith(": 0") }
+                                            .joinToString(" · ")
+                                    }
+                                } else {
+                                    error = r.optString("error", "search failed")
+                                }
+                            }
+                        },
+                        enabled = !busy && query.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                        shape = RoundedCornerShape(12.dp),
+                    ) { Text(button, fontWeight = FontWeight.Bold) }
+                    if (hosts.isNotEmpty()) {
+                        OutlinedButton(onClick = {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, hosts.joinToString("\n"))
+                            }
+                            ctx.startActivity(Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }) { Text("Share all") }
+                    }
+                }
+                BusyRow(busy)
+                ErrorCard(error)
+                sources?.let { Text(it, color = NxMuted, fontSize = 12.sp) }
+            }
+        }
+        if (hosts.isNotEmpty()) {
+            item { Text("${hosts.size} found — tap to copy", fontWeight = FontWeight.Bold) }
+        }
+        items(hosts) { host ->
+            FxCard {
+                Text(host, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { clipboard.setText(AnnotatedString(host)) })
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ saved scans
+
+@Composable
+private fun SavedNative(onResume: () -> Unit) {
+    val api = rememberApi()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var scans by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    suspend fun reload() {
+        val res = api("saved_scans", emptyArray())
+        if (res.optBoolean("ok")) {
+            val arr = res.optJSONArray("scans")
+            if (arr != null) scans = (0 until arr.length()).map { arr.getJSONObject(it) }
+        }
+        loaded = true
+    }
+    LaunchedEffect(Unit) { reload() }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { ErrorCard(error) }
+        if (loaded && scans.isEmpty()) {
+            item { Text("No saved scans. A scan that is interrupted keeps a checkpoint here so it can resume.", color = NxMuted, fontSize = 13.sp) }
+        }
+        items(scans) { s ->
+            FxCard {
+                val key = s.optString("key")
+                Text(key.take(64), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                val doneN = s.optInt("done"); val totalN = s.optInt("total")
+                if (totalN > 0) {
+                    LinearProgressIndicator(
+                        progress = { doneN.toFloat() / totalN },
+                        color = NxGreen,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Text("$doneN / $totalN checks · ${s.optString("time")}", color = NxMuted, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (s.optBoolean("resumable")) {
+                        Button(
+                            onClick = {
+                                error = null
+                                scope.launch {
+                                    val r = api("saved_scan_resume", arrayOf(key))
+                                    if (r.optBoolean("ok")) {
+                                        com.finderx.app.python.FinderSession.startNativeScanWatch(ctx)
+                                        onResume()
+                                    } else {
+                                        error = r.optString("error", "resume failed")
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("Resume", fontWeight = FontWeight.Bold) }
+                    }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            api("saved_scan_delete", arrayOf(key))
+                            reload()
+                        }
+                    }) { Text("Delete") }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ custom rules
+
+@Composable
+private fun RulesNative() {
+    val api = rememberApi()
+    var rules by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val res = api("rules_list", emptyArray())
+        if (res.optBoolean("ok")) {
+            val arr = res.optJSONArray("rules")
+            if (arr != null) rules = (0 until arr.length()).map { arr.optJSONObject(it) ?: JSONObject() }
+        }
+        loaded = true
+    }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (loaded && rules.isEmpty()) {
+            item {
+                Text("No custom rules yet. Rules are created in the Console tool today (menu 18) and apply everywhere, including native scans.",
+                    color = NxMuted, fontSize = 13.sp)
+            }
+        }
+        items(rules) { r ->
+            FxCard {
+                Text(r.optString("name"), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                r.keys().asSequence().filter { it != "name" }.forEach { k ->
+                    val v = r.opt(k)
+                    if (v != null && v.toString() !in listOf("null", "", "[]")) {
+                        Text("$k: ${v.toString().take(140)}", color = NxMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ engine settings
+
+@Composable
+private fun EngineSettingsNative() {
+    val api = rememberApi()
+    val scope = rememberCoroutineScope()
+    var settings by remember { mutableStateOf<JSONObject?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var uaText by remember { mutableStateOf("") }
+    var hostText by remember { mutableStateOf("") }
+    var codesText by remember { mutableStateOf("") }
+    var widthText by remember { mutableStateOf("") }
+    // Sliders keep a local value while dragging and commit on release —
+    // every commit is a Python call plus a config file write.
+    var threadsF by remember { mutableStateOf(0f) }
+    var timeoutF by remember { mutableStateOf(5f) }
+    var portTimeoutF by remember { mutableStateOf(1f) }
+
+    fun applyResponse(res: JSONObject) {
+        if (res.optBoolean("ok")) {
+            val s = res.optJSONObject("settings")
+            settings = s
+            if (s != null) {
+                uaText = s.optString("user_agent")
+                hostText = s.optString("host_header")
+                threadsF = s.optInt("threads").toFloat()
+                timeoutF = s.optDouble("timeout", 5.0).toFloat()
+                portTimeoutF = s.optDouble("port_timeout", 1.0).toFloat()
+                val codes = s.optJSONArray("custom_codes")
+                codesText = if (codes != null) (0 until codes.length()).joinToString(",") { codes.optInt(it).toString() } else ""
+                widthText = s.optInt("force_width").toString()
+            }
+        } else {
+            error = res.optString("error", "settings failed")
+        }
+    }
+
+    fun set(key: String, valueJson: String) {
+        scope.launch { applyResponse(api("settings_set", arrayOf(key, valueJson))) }
+    }
+
+    LaunchedEffect(Unit) { applyResponse(api("settings_get", emptyArray())) }
+
+    val s = settings
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { ErrorCard(error) }
+        if (s == null) {
+            item { BusyRow(true) }
+        } else {
+            item {
+                FxCard {
+                    Text("Scan engine — the same settings the Termux build uses, saved by the engine itself.", color = NxMuted, fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Threads (0 = auto)", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                        Text("${threadsF.toInt()}", fontWeight = FontWeight.Bold)
+                    }
+                    Slider(
+                        value = threadsF,
+                        onValueChange = { threadsF = it },
+                        onValueChangeFinished = { set("threads", threadsF.toInt().toString()) },
+                        valueRange = 0f..500f,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Timeout — ${Math.round(timeoutF * 2) / 2.0}s", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                    }
+                    Slider(
+                        value = timeoutF,
+                        onValueChange = { timeoutF = it },
+                        onValueChangeFinished = { set("timeout", (Math.round(timeoutF * 2) / 2.0).toString()) },
+                        valueRange = 0.5f..60f,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Port timeout — ${Math.round(portTimeoutF * 10) / 10.0}s", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                    }
+                    Slider(
+                        value = portTimeoutF,
+                        onValueChange = { portTimeoutF = it },
+                        onValueChangeFinished = { set("port_timeout", (Math.round(portTimeoutF * 10) / 10.0).toString()) },
+                        valueRange = 0.1f..30f,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Retries", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                        (0..3).forEach { n ->
+                            FilterChip(
+                                selected = s.optInt("retries") == n,
+                                onClick = { set("retries", n.toString()) },
+                                label = { Text("$n", fontSize = 12.sp) },
+                            )
+                            Spacer(Modifier.padding(horizontal = 2.dp))
+                        }
+                    }
+                }
+            }
+            item {
+                FxCard {
+                    Text("Match & request", fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Rule set", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("official", "2xx", "live", "custom").forEach { r ->
+                            FilterChip(
+                                selected = s.optString("rules") == r,
+                                onClick = { set("rules", JSONObject.quote(r)) },
+                                label = { Text(r, fontSize = 12.sp) },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("HTTP method", fontSize = 14.sp)
+                        listOf("GET", "HEAD").forEach { m ->
+                            FilterChip(
+                                selected = s.optString("method") == m,
+                                onClick = { set("method", JSONObject.quote(m)) },
+                                label = { Text(m, fontSize = 12.sp) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = codesText, onValueChange = { codesText = it },
+                        label = { Text("Custom hit codes (comma separated)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(onClick = {
+                        val codes = codesText.split(",").mapNotNull { it.trim().toIntOrNull() }
+                        if (codes.isNotEmpty()) set("custom_codes", JSONArray(codes).toString())
+                    }) { Text("Save codes") }
+                }
+            }
+            item {
+                FxCard {
+                    Text("Request identity", fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = uaText, onValueChange = { uaText = it },
+                        label = { Text("User-Agent") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(onClick = { set("user_agent", JSONObject.quote(uaText)) }) {
+                        Text("Save User-Agent")
+                    }
+                    OutlinedTextField(
+                        value = hostText, onValueChange = { hostText = it },
+                        label = { Text("Host header override (blank = none)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(onClick = { set("host_header", JSONObject.quote(hostText)) }) {
+                        Text("Save Host header")
+                    }
+                    OutlinedTextField(
+                        value = widthText, onValueChange = { widthText = it.filter { c -> c.isDigit() } },
+                        label = { Text("Force display width (0 = auto)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(onClick = { set("force_width", (widthText.toIntOrNull() ?: 0).toString()) }) {
+                        Text("Save width")
+                    }
+                }
+            }
+            item {
+                FxCard {
+                    Text("Behaviour", fontWeight = FontWeight.Bold)
+                    listOf(
+                        Triple("live_save", "Live-save hits instantly", "Append every hit to disk the moment it is found"),
+                        Triple("auto_pause_offline", "Auto-pause when offline", "Pause and resume scans as the connection drops and returns"),
+                        Triple("ssl_err_hit", "SSL errors count as hits", "Keep off normally — use a reverse host instead"),
+                        Triple("legacy_files", "Legacy .txt files", "Also append active_ips.txt / subdomains.txt"),
+                        Triple("show_all", "Show all results", "Include non-hit rows in result views"),
+                        Triple("animations", "Animations", "Console banner and spinner animations"),
+                    ).forEach { (key, label, sub) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(label, fontSize = 14.sp)
+                                Text(sub, color = NxMuted, fontSize = 11.sp)
+                            }
+                            Switch(
+                                checked = s.optBoolean(key),
+                                onCheckedChange = { on -> set(key, on.toString()) },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Export format", fontSize = 14.sp)
+                        listOf("txt", "json", "csv", "all").forEach { f ->
+                            FilterChip(
+                                selected = s.optString("export") == f,
+                                onClick = { set("export", JSONObject.quote(f)) },
+                                label = { Text(f, fontSize = 12.sp) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ history
     val api = rememberApi()
     var entries by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
