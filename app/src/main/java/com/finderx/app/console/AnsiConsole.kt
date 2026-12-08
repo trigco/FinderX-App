@@ -44,6 +44,17 @@ class AnsiConsole(private val maxRows: Int = 3000) {
     private var state = 0 // 0=ground, 1=esc, 2=csi, 3=osc
     private val params = StringBuilder()
 
+    // Incremental rendering: publish() only re-renders rows dirtied since
+    // the last publish. A scan writes constantly; re-rendering all 3,000
+    // scrollback rows on every write janked and killed the app on
+    // low-memory phones.
+    private var dirtyFrom = Int.MAX_VALUE
+    private var fullRepublish = true
+
+    private fun markDirty(row: Int) {
+        if (row < dirtyFrom) dirtyFrom = row
+    }
+
     @Synchronized
     fun append(text: String) {
         for (ch in text) feed(ch)
@@ -56,12 +67,20 @@ class AnsiConsole(private val maxRows: Int = 3000) {
         lines.clear()
         cursorRow = 0
         cursorCol = 0
+        dirtyFrom = Int.MAX_VALUE
+        fullRepublish = true
         revision++
     }
 
     private fun feed(ch: Char) {
         when (state) {
             1 -> { // ESC seen
+                // A second ESC restarts the escape (real-terminal rule).
+                // FinderX's gradient helper emits ESC ESC [ when a string
+                // it colors contains an escape of its own; treating the
+                // second ESC as a two-char sequence leaked "[38;5;51m"
+                // as literal text all over the banner and menus.
+                if (ch == '\u001B') return
                 state = when (ch) {
                     '[' -> { params.clear(); 2 }
                     ']' -> 3
@@ -71,6 +90,7 @@ class AnsiConsole(private val maxRows: Int = 3000) {
                 return
             }
             2 -> { // CSI
+                if (ch == '\u001B') { state = 1; return } // aborted by new escape
                 if (ch in '@'..'~') {
                     handleCsi(params.toString(), ch)
                     state = 0
@@ -80,7 +100,8 @@ class AnsiConsole(private val maxRows: Int = 3000) {
                 return
             }
             3 -> { // OSC — ends on BEL or ESC \
-                if (ch == '\u0007' || ch == '\\') state = 0
+                if (ch == '\u001B') { state = 1; return }
+                if (ch == '\u0007') state = 0
                 return
             }
             4 -> { state = 0; return }
@@ -99,10 +120,14 @@ class AnsiConsole(private val maxRows: Int = 3000) {
     }
 
     private fun ensureRow(r: Int) {
-        while (rows.size <= r) rows.add(mutableListOf())
+        while (rows.size <= r) {
+            rows.add(mutableListOf())
+            markDirty(rows.size - 1)
+        }
         while (rows.size > maxRows) {
             rows.removeAt(0)
             cursorRow--
+            fullRepublish = true // every index shifted
         }
     }
 
@@ -112,6 +137,7 @@ class AnsiConsole(private val maxRows: Int = 3000) {
         while (row.size <= cursorCol) row.add(Cell())
         row[cursorCol] = Cell(ch, curFg, curBg, curBold)
         cursorCol++
+        markDirty(cursorRow)
     }
 
     private fun handleCsi(paramStr: String, final: Char) {
@@ -147,6 +173,7 @@ class AnsiConsole(private val maxRows: Int = 3000) {
 
     private fun eraseInLine(mode: Int) {
         if (cursorRow !in rows.indices) return
+        markDirty(cursorRow)
         val row = rows[cursorRow]
         when (mode) {
             0 -> for (i in cursorCol until row.size) row[i] = Cell()
@@ -161,6 +188,7 @@ class AnsiConsole(private val maxRows: Int = 3000) {
                 rows.clear()
                 cursorRow = 0
                 cursorCol = 0
+                fullRepublish = true
                 ensureRow(0)
             }
             0 -> {
@@ -168,6 +196,7 @@ class AnsiConsole(private val maxRows: Int = 3000) {
                 for (r in cursorRow + 1 until rows.size) {
                     val row = rows[r]
                     for (i in row.indices) row[i] = Cell()
+                    markDirty(r)
                 }
             }
         }
@@ -218,9 +247,22 @@ class AnsiConsole(private val maxRows: Int = 3000) {
     }
 
     private fun publish() {
-        val rendered = rows.map { renderRow(it) }
-        lines.clear()
-        lines.addAll(rendered)
+        if (fullRepublish) {
+            lines.clear()
+            for (row in rows) lines.add(renderRow(row))
+            fullRepublish = false
+            dirtyFrom = Int.MAX_VALUE
+            revision++
+            return
+        }
+        if (dirtyFrom == Int.MAX_VALUE) return
+        val from = maxOf(0, dirtyFrom)
+        for (i in from..rows.lastIndex) {
+            val rendered = renderRow(rows[i])
+            if (i < lines.size) lines[i] = rendered else lines.add(rendered)
+        }
+        while (lines.size > rows.size) lines.removeAt(lines.size - 1)
+        dirtyFrom = Int.MAX_VALUE
         revision++
     }
 
