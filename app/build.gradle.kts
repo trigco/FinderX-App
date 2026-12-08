@@ -19,14 +19,6 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
-
-        python {
-            version = "3.12"
-            pip {
-                install("requests==2.32.4")
-                install("openpyxl==3.1.5")
-            }
-        }
     }
 
     splits {
@@ -54,6 +46,20 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+}
+
+// Chaquopy 17 DSL: settings live in the top-level chaquopy block.
+// Python 3.11 is deliberate: 3.12+ is 64-bit only in Chaquopy, and
+// armeabi-v7a (older 32-bit phones) needs 3.11. The FinderX engine
+// passes its full self-test suite on 3.11.
+chaquopy {
+    defaultConfig {
+        version = "3.11"
+        pip {
+            install("requests==2.32.4")
+            install("openpyxl==3.1.5")
+        }
     }
 }
 
