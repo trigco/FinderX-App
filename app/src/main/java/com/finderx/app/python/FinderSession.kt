@@ -17,6 +17,12 @@ object FinderSession {
     val console = AnsiConsole()
     val bridge = ConsoleBridge(console)
 
+    init {
+        // Console publishes land on the main thread (see AnsiConsole.poster).
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        console.poster = { r -> handler.post(r) }
+    }
+
     val running = MutableStateFlow(false)
 
     @Volatile
@@ -28,7 +34,7 @@ object FinderSession {
     fun start(context: Context) {
         if (running.value) return
         if (java.time.LocalDate.now().isAfter(EXPIRY)) {
-            console.append("\nFinderX-এর মেয়াদ শেষ (31 Dec 2026)। নতুন version লাগবে।\n")
+            console.append("\nFinderX has expired (31 Dec 2026). A new version is required.\n")
             return
         }
         val intent = Intent(context, ScanService::class.java)
