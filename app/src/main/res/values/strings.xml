@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FinderX</string>
+    <string name="sc_scan">New scan</string>
+    <string name="sc_scan_long">Start a network scan</string>
+    <string name="sc_dns">DNS test</string>
+    <string name="sc_dns_long">Run a DNS resolver test</string>
+    <string name="sc_console">Console</string>
+    <string name="sc_console_long">Open the classic console</string>
+</resources>
