@@ -7,10 +7,14 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +29,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -47,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,15 +63,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
 import com.finderx.app.net.NetworkBridge
 import com.finderx.app.python.FinderSession
 import com.finderx.app.python.PythonRunner
+import java.io.File
 import kotlinx.coroutines.delay
 
 private val FinderGreen = Color(0xFF22C55E)
@@ -102,7 +113,13 @@ private fun FinderApp() {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(Tab.Home) }
     val prefs = remember { context.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE) }
-    var fontSize by remember { mutableFloatStateOf(prefs.getFloat("font_size", 13f)) }
+    var fontSize by remember { mutableFloatStateOf(prefs.getFloat("font_size_v2", 10.5f)) }
+    remember {
+        // Start the next session with the width that fit this phone last
+        // time, instead of a blind default the engine then has to outgrow.
+        FinderSession.columns = prefs.getInt("console_cols", 80)
+        true
+    }
 
     Scaffold(
         containerColor = Color.Black,
@@ -137,12 +154,15 @@ private fun FinderApp() {
         ) {
             when (tab) {
                 Tab.Home -> HomeScreen(onOpenConsole = { tab = Tab.Console })
-                Tab.Console -> ConsoleScreen(fontSize = fontSize)
+                Tab.Console -> ConsoleScreen(
+                    fontSize = fontSize,
+                    onExitToHome = { tab = Tab.Home },
+                )
                 Tab.Settings -> SettingsScreen(
                     fontSize = fontSize,
                     onFontSize = {
                         fontSize = it
-                        prefs.edit().putFloat("font_size", it).apply()
+                        prefs.edit().putFloat("font_size_v2", it).apply()
                     },
                 )
             }
@@ -279,8 +299,16 @@ private fun NetRow(label: String, value: String) {
 
 // ---------------------------------------------------------------- Console
 
+/** Sends a line to the engine and echoes it into the console first, the
+ *  way a real terminal echoes typed keys — without the echo the console
+ *  felt dead: nothing you typed ever showed up on screen. */
+private fun sendWithEcho(text: String) {
+    FinderSession.console.append(if (text.isEmpty()) "\r\n" else text + "\r\n")
+    FinderSession.bridge.sendInput(text)
+}
+
 @Composable
-private fun ConsoleScreen(fontSize: Float) {
+private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
     val running by FinderSession.running.collectAsState()
@@ -288,10 +316,60 @@ private fun ConsoleScreen(fontSize: Float) {
     val listState = rememberLazyListState()
     var input by remember { mutableStateOf("") }
     var stickToBottom by remember { mutableStateOf(true) }
+    var boxWidthPx by remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
+    BackHandler {
+        if (running) sendWithEcho("0") else onExitToHome()
+    }
+
+    // ---- exact column measurement -------------------------------------
+    // Measure ten real glyphs with the very style the console renders in,
+    // so the width handed to the engine is the width that truly fits THIS
+    // phone at THIS font size — not a guessed factor. Recomputed whenever
+    // the box size (rotation, split screen) or the font size changes.
+    val measurer = rememberTextMeasurer()
+    LaunchedEffect(boxWidthPx, fontSize) {
+        if (boxWidthPx <= 0) return@LaunchedEffect
+        val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = fontSize.sp)
+        val tenCharsPx = measurer.measure("MMMMMMMMMM", style).size.width
+        if (tenCharsPx <= 0) return@LaunchedEffect
+        val paddingPx = (16.dp).value * context.resources.displayMetrics.density
+        val cols = (((boxWidthPx - paddingPx) * 10f) / tenCharsPx).toInt().coerceIn(40, 200)
+        if (cols != FinderSession.columns) {
+            FinderSession.columns = cols
+            PythonRunner.setColumns(cols)
+            context.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE)
+                .edit().putInt("console_cols", cols).apply()
+        }
+    }
+
+    // ---- import a file for an engine prompt ----------------------------
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            Thread {
+                try {
+                    var name = "imported.txt"
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) name = c.getString(0) }
+                    name = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val dir = File(context.filesDir, "finderx/imports").apply { mkdirs() }
+                    val dest = File(dir, name)
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        dest.outputStream().use { input.copyTo(it) }
+                    }
+                    sendWithEcho(dest.absolutePath)
+                } catch (e: Exception) {
+                    console.append("\r\n[App] Import failed: ${e.message}\r\n")
+                }
+            }.start()
+        }
     }
 
     LaunchedEffect(listState) {
@@ -304,12 +382,17 @@ private fun ConsoleScreen(fontSize: Float) {
     LaunchedEffect(Unit) {
         snapshotFlow { console.revision }.collect {
             if (stickToBottom && console.lines.isNotEmpty()) {
-                listState.scrollToItem(console.lines.size - 1)
+                val target = console.lines.size - 1 + if (input.isNotEmpty()) 1 else 0
+                listState.scrollToItem(target)
             }
         }
     }
+    LaunchedEffect(input) {
+        if (stickToBottom && input.isNotEmpty() && console.lines.isNotEmpty()) {
+            listState.scrollToItem(console.lines.size)
+        }
+    }
 
-    val density = LocalDensity.current
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
@@ -326,6 +409,7 @@ private fun ConsoleScreen(fontSize: Float) {
             )
             Spacer(Modifier.weight(1f))
             if (running) {
+                TextButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) { Text("Import") }
                 OutlinedButton(onClick = { FinderSession.stop() }) { Text("Stop") }
             }
             TextButton(onClick = { console.clear() }) { Text("Clear") }
@@ -335,16 +419,7 @@ private fun ConsoleScreen(fontSize: Float) {
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .onSizeChanged { size ->
-                    val charWidthPx = with(density) { fontSize.sp.toPx() } * 0.602f
-                    if (charWidthPx > 0) {
-                        val cols = (size.width / charWidthPx).toInt().coerceIn(40, 220)
-                        if (cols != FinderSession.columns) {
-                            FinderSession.columns = cols
-                            PythonRunner.setColumns(cols)
-                        }
-                    }
-                }
+                .onSizeChanged { size -> boxWidthPx = size.width }
         ) {
             if (!running && console.lines.isEmpty()) {
                 Column(
@@ -376,7 +451,20 @@ private fun ConsoleScreen(fontSize: Float) {
                             fontFamily = FontFamily.Monospace,
                             fontSize = fontSize.sp,
                             lineHeight = (fontSize * 1.25f).sp,
+                            softWrap = false,
                         )
+                    }
+                    if (input.isNotEmpty()) {
+                        item(key = "live-echo") {
+                            Text(
+                                input + "▌",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = fontSize.sp,
+                                lineHeight = (fontSize * 1.25f).sp,
+                                softWrap = false,
+                                color = FinderGreen,
+                            )
+                        }
                     }
                 }
             }
@@ -399,7 +487,7 @@ private fun ConsoleScreen(fontSize: Float) {
                 )
                 Button(
                     onClick = {
-                        FinderSession.bridge.sendInput(input)
+                        sendWithEcho(input)
                         input = ""
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -414,8 +502,27 @@ private fun ConsoleScreen(fontSize: Float) {
                     .padding(horizontal = 8.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TextButton(onClick = { FinderSession.bridge.sendInput("") }) { Text("Enter") }
-                TextButton(onClick = { FinderSession.bridge.sendInput("0") }) { Text("0 · Back") }
+                TextButton(onClick = { sendWithEcho("") }) { Text("Enter") }
+                TextButton(onClick = { sendWithEcho("0") }) { Text("0 · Back") }
+            }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Session শেষ", color = FinderMuted, fontSize = 13.sp)
+                Spacer(Modifier.weight(1f))
+                Button(
+                    onClick = { FinderSession.start(context) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FinderGreen,
+                        contentColor = Color.Black,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("আবার চালু করো", fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -426,9 +533,58 @@ private fun ConsoleScreen(fontSize: Float) {
 @Composable
 private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
     val context = LocalContext.current
+    val dataDir = remember { File(context.filesDir, "finderx/finderx_data") }
+    var refreshKey by remember { mutableIntStateOf(0) }
+    val exportFiles = remember(refreshKey) {
+        if (dataDir.isDirectory) {
+            dataDir.walkTopDown()
+                .filter { it.isFile }
+                .sortedByDescending { it.lastModified() }
+                .take(25)
+                .toList()
+        } else {
+            emptyList()
+        }
+    }
+
+    val importDataLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            Thread {
+                try {
+                    val tree = DocumentFile.fromTreeUri(context, uri)
+                    if (tree != null) copyTreeIn(context, tree, dataDir)
+                    FinderSession.console.append(
+                        "\r\n[App] আগের data import হয়েছে। Session restart করলে history/DB দেখা যাবে।\r\n"
+                    )
+                } catch (e: Exception) {
+                    FinderSession.console.append("\r\n[App] Data import failed: ${e.message}\r\n")
+                }
+            }.start()
+        }
+    }
+    val backupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null && dataDir.isDirectory) {
+            Thread {
+                try {
+                    val tree = DocumentFile.fromTreeUri(context, uri)
+                    val dest = tree?.createDirectory("finderx_data") ?: tree
+                    if (dest != null) copyDirOut(context, dataDir, dest)
+                    FinderSession.console.append("\r\n[App] Data backup হয়ে গেছে।\r\n")
+                } catch (e: Exception) {
+                    FinderSession.console.append("\r\n[App] Backup failed: ${e.message}\r\n")
+                }
+            }.start()
+        }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -440,17 +596,67 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(16.dp)) {
-                Text("Console font size — ${fontSize.toInt()}sp")
+                Text("Console font size — ${fontSize}sp")
                 Slider(
                     value = fontSize,
                     onValueChange = onFontSize,
-                    valueRange = 11f..20f,
+                    valueRange = 8f..16f,
+                    steps = 15,
                 )
                 Text(
-                    "FinderX 6.0.39 · Python engine inside the app · Termux লাগে না",
+                    "Font ছোট করলে এক লাইনে বেশি column আসবে (Termux-এর মতো)। FinderX 6.0.39 · Python engine inside the app · Termux লাগে না",
                     color = FinderMuted,
                     fontSize = 12.sp,
                 )
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = FinderSurface),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Data — history, Provider DB, exports", fontWeight = FontWeight.Bold)
+                Text(
+                    "তোমার সব data app-এর ভেতরে থাকে আর engine update হলেও মুছে যায় না — Termux-এর মতোই, .py বদলালেও database থেকে যায়। Termux থেকে পুরনো data আনতে: আগে Termux-এ finderx_data folder টা Download-এ copy করো, তারপর এখানে ওই folder টা বেছে দাও।",
+                    color = FinderMuted,
+                    fontSize = 13.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { importDataLauncher.launch(null) }) {
+                        Text("আগের data import")
+                    }
+                    OutlinedButton(onClick = { backupLauncher.launch(null) }) {
+                        Text("Data backup")
+                    }
+                    TextButton(onClick = { refreshKey++ }) { Text("Refresh") }
+                }
+                if (exportFiles.isEmpty()) {
+                    Text("এখনো কোনো file নেই", color = FinderMuted, fontSize = 13.sp)
+                } else {
+                    exportFiles.forEach { file ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { shareFile(context, file) }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                file.name,
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "${file.length() / 1024} KB · share",
+                                color = FinderGreen,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -479,6 +685,48 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                         }
                     }
                 }) { Text("Battery optimization সেটিং খোলো") }
+            }
+        }
+    }
+}
+
+private fun shareFile(context: Context, file: File) {
+    try {
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "*/*"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, file.name))
+    } catch (e: Exception) {
+        FinderSession.console.append("\r\n[App] Share failed: ${e.message}\r\n")
+    }
+}
+
+private fun copyTreeIn(context: Context, src: DocumentFile, destDir: File) {
+    destDir.mkdirs()
+    for (child in src.listFiles()) {
+        val name = child.name ?: continue
+        if (child.isDirectory) {
+            copyTreeIn(context, child, File(destDir, name))
+        } else if (child.isFile) {
+            context.contentResolver.openInputStream(child.uri)?.use { input ->
+                File(destDir, name).outputStream().use { input.copyTo(it) }
+            }
+        }
+    }
+}
+
+private fun copyDirOut(context: Context, srcDir: File, dest: DocumentFile) {
+    for (child in srcDir.listFiles() ?: emptyArray()) {
+        if (child.isDirectory) {
+            val sub = dest.createDirectory(child.name) ?: continue
+            copyDirOut(context, child, sub)
+        } else {
+            val out = dest.createFile("application/octet-stream", child.name) ?: continue
+            context.contentResolver.openOutputStream(out.uri)?.use { output ->
+                child.inputStream().use { it.copyTo(output) }
             }
         }
     }
