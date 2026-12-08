@@ -8,15 +8,28 @@ import java.io.File
 /** Starts Chaquopy (once) and runs the untouched FinderX engine. */
 object PythonRunner {
 
-    fun run(context: Context, bridge: ConsoleBridge, columns: Int) {
-        val appCtx = context.applicationContext
+    /** Ensures Chaquopy is started; safe to call from any thread. */
+    fun ensurePython(context: Context) {
         if (!Python.isStarted()) {
-            Python.start(AndroidPlatform(appCtx))
+            Python.start(AndroidPlatform(context.applicationContext))
         }
+    }
+
+    /** Copies the bundled engine asset into internal storage; returns its file. */
+    fun engineFile(context: Context): File {
+        val appCtx = context.applicationContext
         val dir = File(appCtx.filesDir, "finderx")
         dir.mkdirs()
         val script = File(dir, "finderx.py")
         copyAssetIfChanged(appCtx, "finderx.py", script)
+        return script
+    }
+
+    fun run(context: Context, bridge: ConsoleBridge, columns: Int) {
+        val appCtx = context.applicationContext
+        ensurePython(appCtx)
+        val dir = File(appCtx.filesDir, "finderx")
+        val script = engineFile(appCtx)
         val bridgeFile = File(dir, "network_bridge.json")
         val py = Python.getInstance()
         py.getModule("launcher").callAttr(
