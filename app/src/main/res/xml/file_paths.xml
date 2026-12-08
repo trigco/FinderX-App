@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- finderx_data (exports, reports) and imports, for the share sheet -->
+    <files-path name="finderx" path="finderx/" />
+</paths>
