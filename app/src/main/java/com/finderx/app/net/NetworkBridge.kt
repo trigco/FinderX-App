@@ -1,0 +1,108 @@
+package com.finderx.app.net
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.telephony.TelephonyManager
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Reads the device's real network state from Android APIs and keeps the
+ * FinderX network-bridge JSON fresh. The Python engine already reads this
+ * file (FINDERX_NETWORK_BRIDGE) and gives it top priority over every
+ * getprop-style fallback — this is what fixes "No DNS IP is currently
+ * visible" from the Termux days.
+ */
+object NetworkBridge {
+
+    data class Snapshot(
+        val dnsServers: List<String> = emptyList(),
+        val localIps: List<String> = emptyList(),
+        val gateways: List<String> = emptyList(),
+        val iface: String = "",
+        val networkType: String = "",
+        val transports: List<String> = emptyList(),
+        val operator: String = "",
+        val privateDns: String = "",
+    )
+
+    fun snapshot(context: Context): Snapshot {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return Snapshot()
+        val network = try { cm.activeNetwork } catch (e: SecurityException) { null }
+            ?: return Snapshot()
+        val lp: LinkProperties = try { cm.getLinkProperties(network) } catch (e: Exception) { null }
+            ?: return Snapshot()
+        val caps: NetworkCapabilities? = try { cm.getNetworkCapabilities(network) } catch (e: Exception) { null }
+
+        val transports = mutableListOf<String>()
+        var kind = ""
+        if (caps != null) {
+            when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> { transports += "WIFI"; kind = "WiFi" }
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> { transports += "CELLULAR"; kind = "Mobile" }
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> { transports += "ETHERNET"; kind = "Ethernet" }
+            }
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transports += "VPN"
+        }
+
+        val operator = try {
+            val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+            (tm?.networkOperatorName?.takeIf { it.isNotBlank() }
+                ?: tm?.simOperatorName?.takeIf { it.isNotBlank() }
+                ?: "")
+        } catch (e: Exception) {
+            ""
+        }
+
+        val gateways = lp.routes
+            .filter { it.isDefaultRoute && it.gateway != null }
+            .mapNotNull { it.gateway?.hostAddress }
+            .distinct()
+
+        val networkType = buildString {
+            append(kind.ifBlank { "Unknown" })
+            if (operator.isNotBlank()) append(" · ").append(operator)
+            if (transports.contains("VPN")) append(" · VPN")
+        }
+
+        val privateDns = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            when {
+                lp.isPrivateDnsActive -> lp.privateDnsServerName ?: "On"
+                else -> "Off"
+            }
+        } else ""
+
+        return Snapshot(
+            dnsServers = lp.dnsServers.mapNotNull { it.hostAddress }.distinct(),
+            localIps = lp.linkAddresses.map { it.address.hostAddress.orEmpty() }.filter { it.isNotBlank() },
+            gateways = gateways,
+            iface = lp.interfaceName ?: "",
+            networkType = networkType,
+            transports = transports,
+            operator = operator,
+            privateDns = privateDns,
+        )
+    }
+
+    fun writeJson(context: Context, file: File) {
+        val snap = snapshot(context)
+        val json = JSONObject().apply {
+            put("timestamp", System.currentTimeMillis() / 1000.0)
+            put("dns_servers", JSONArray(snap.dnsServers))
+            put("local_ips", JSONArray(snap.localIps))
+            put("gateway_ips", JSONArray(snap.gateways))
+            put("interface", snap.iface)
+            put("network_type", snap.networkType)
+            put("transports", JSONArray(snap.transports))
+        }
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(json.toString())
+        tmp.renameTo(file)
+    }
+}
