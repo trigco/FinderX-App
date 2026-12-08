@@ -15,6 +15,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -60,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -79,13 +88,19 @@ import java.io.File
 import kotlinx.coroutines.delay
 
 private val FinderGreen = Color(0xFF22C55E)
-private val FinderSurface = Color(0xFF0D0D10)
+private val FinderSurface = Color(0xFF121218)
 private val FinderMuted = Color(0xFF9BA3AF)
 
 private val FinderColors = darkColorScheme(
     primary = FinderGreen,
     background = Color.Black,
-    surface = FinderSurface,
+    surface = Color(0xFF121218),
+    surfaceVariant = Color(0xFF1B1B23),
+    secondaryContainer = Color(0xFF14301D),
+    onSecondaryContainer = Color(0xFF7EE2A0),
+    tertiary = Color(0xFFF5A623),
+    error = Color(0xFFF47067),
+    outlineVariant = Color(0xFF26262F),
     onBackground = Color(0xFFE6E6E6),
     onSurface = Color(0xFFE6E6E6),
 )
@@ -194,7 +209,15 @@ private fun FinderApp() {
                 .padding(padding)
                 .background(Color.Black)
         ) {
-            when (tab) {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    (fadeIn() + slideInHorizontally { w -> w / 14 }) togetherWith
+                        (fadeOut() + slideOutHorizontally { w -> -w / 14 })
+                },
+                label = "tabTransition",
+            ) { animatedTab ->
+            when (animatedTab) {
                 Tab.Home -> HomeScreen(
                     onOpenTools = { tab = Tab.Tools },
                     onOpenTool = { tool ->
@@ -231,6 +254,7 @@ private fun FinderApp() {
                     },
                 )
             }
+            }
         }
     }
 }
@@ -255,29 +279,51 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "FinderX",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.padding(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF14301D)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_tool_scan),
+                    contentDescription = null,
+                    tint = FinderGreen,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "FinderX",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    if (running) "Engine session live" else "Network recon, native",
+                    color = FinderMuted,
+                    fontSize = 12.sp,
+                )
+            }
             Card(
-                colors = CardDefaults.cardColors(containerColor = FinderSurface),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF14301D)),
                 shape = RoundedCornerShape(50),
             ) {
                 Text(
-                    "6.0.39 · App Edition",
+                    "6.0.39",
                     Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     color = FinderGreen,
                     fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
 
         Card(
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, Color(0xFF26262F)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -292,12 +338,6 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                     )
                     if (snap.privateDns.isNotBlank()) NetRow("Private DNS", snap.privateDns)
                     NetRow("Internet", if (snap.validated) "Validated" else "Not validated")
-                    if (snap.downKbps > 0 || snap.upKbps > 0) {
-                        NetRow(
-                            "Link speed",
-                            "↓ %.1f Mbps · ↑ %.1f Mbps".format(snap.downKbps / 1000.0, snap.upKbps / 1000.0),
-                        )
-                    }
                     if (snap.metered) NetRow("Metered", "Yes — data charges may apply")
                     NetRow("Gateway", snap.gateways.firstOrNull() ?: "—")
                     NetRow("Interface", snap.iface.ifBlank { "—" })
@@ -334,16 +374,24 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                     rowTools.forEach { tool ->
                         Card(
                             colors = CardDefaults.cardColors(containerColor = FinderSurface),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, Color(0xFF26262F)),
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable { onOpenTool(tool) },
                         ) {
-                            Text(
-                                tool.title,
-                                Modifier.padding(horizontal = 14.dp, vertical = 18.dp),
-                                fontWeight = FontWeight.Medium,
-                            )
+                            Row(
+                                Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ToolIcon(tool.icon, size = 36)
+                                Text(
+                                    tool.title,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 13.sp,
+                                )
+                            }
                         }
                     }
                     if (rowTools.size == 1) Spacer(Modifier.weight(1f))
@@ -465,8 +513,14 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Box(
+                Modifier
+                    .size(9.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (running) FinderGreen else FinderMuted)
+            )
             Text(
-                if (running) "● Running" else "○ Stopped",
+                if (running) "FinderX engine — running" else "FinderX engine — stopped",
                 color = if (running) FinderGreen else FinderMuted,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
@@ -483,6 +537,9 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .padding(horizontal = 10.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(FinderSurface)
                 .onSizeChanged { size -> boxWidthPx = size.width }
         ) {
             if (!running && console.lines.isEmpty()) {
