@@ -51,12 +51,29 @@ def _engine():
         path = _engine_path or os.environ.get("FINDERX_ENGINE_PATH", "")
         if not path or not os.path.exists(path):
             raise FileNotFoundError("engine file not found: %r" % path)
+        # The network-bridge JSON lives next to the engine file; the console
+        # launcher sets this env var, the native path must too — without it
+        # the engine falls back to getprop tricks that see no DNS on Android.
+        os.environ.setdefault(
+            "FINDERX_NETWORK_BRIDGE",
+            os.path.join(os.path.dirname(os.path.abspath(path)), "network_bridge.json"))
         spec = importlib.util.spec_from_file_location("finderx_engine", path)
         mod = importlib.util.module_from_spec(spec)
         sys.modules["finderx_engine"] = mod
         spec.loader.exec_module(mod)  # __name__ != "__main__": no menu starts
         _fx = mod
         return _fx
+
+
+def _clean(obj):
+    """Recursively make engine results JSON-safe (sets -> sorted lists)."""
+    if isinstance(obj, dict):
+        return {str(k): _clean(v) for k, v in obj.items()}
+    if isinstance(obj, (set, frozenset)):
+        return sorted(_clean(v) for v in obj)
+    if isinstance(obj, (list, tuple)):
+        return [_clean(v) for v in obj]
+    return obj
 
 
 # --------------------------------------------------------------------------
@@ -245,17 +262,19 @@ _scan_lock = threading.Lock()
 
 
 class _NativeScan:
-    def __init__(self, fx, targets, endpoints, threads, label):
+    def __init__(self, fx, targets, endpoints, threads, label, skip_first=0):
         self.fx = fx
         self.targets = targets
         self.endpoints = endpoints
         self.threads = threads
         self.label = label
+        self.skip_first = int(skip_first or 0)
         self.stop_flag = threading.Event()
         total = targets.count * len(endpoints)
         self.stats = fx.ScanStats(total, "Network Scanner", threads,
                                   target_total=targets.count,
-                                  endpoints_per_target=len(endpoints))
+                                  endpoints_per_target=len(endpoints),
+                                  resume_skip=self.skip_first)
         self.sessions = fx.ThreadLocalSessions(pool=1)
         self.executor = None
         self.started = time.time()
@@ -267,6 +286,8 @@ class _NativeScan:
         for host in self.targets:
             for scheme, port in self.endpoints:
                 items.append((host, scheme, port))
+        if self.skip_first:
+            items = items[self.skip_first:]
 
         def work(item):
             if self.stop_flag.is_set():
@@ -290,31 +311,121 @@ class _NativeScan:
                 pass
 
 
-def scan_start(params_json):
+def _endpoints_for(protocols):
+    return [_ENDPOINTS[p] for p in (protocols or ["http", "https"]) if p in _ENDPOINTS]
+
+
+def _begin_scan(fx, target_set, endpoints, threads, label, skip_first=0):
     global _scan
+    with _scan_lock:
+        if _scan is not None and not _scan.finished:
+            return None, "a scan is already running"
+        with fx._HITS_LOCK:
+            fx._HITS = []
+        _scan = _NativeScan(fx, target_set, endpoints, threads, label, skip_first)
+        threading.Thread(target=_scan.run, daemon=True).start()
+        return _scan, None
+
+
+def scan_start(params_json):
     try:
         fx = _engine()
         params = json.loads(params_json)
         text = params.get("targets", "")
-        protocols = params.get("protocols") or ["http", "https"]
         threads = max(1, min(300, int(params.get("threads", 50))))
-        endpoints = [_ENDPOINTS[p] for p in protocols if p in _ENDPOINTS]
+        endpoints = _endpoints_for(params.get("protocols"))
         if not endpoints:
             return _j({"ok": False, "error": "no protocols selected"})
         target_set, parse_errors = fx.parse_targets(text)
         if target_set.count == 0:
             return _j({"ok": False, "error": "no valid targets",
                        "parse_errors": parse_errors})
-        with _scan_lock:
-            if _scan is not None and not _scan.finished:
-                return _j({"ok": False, "error": "a scan is already running"})
-            with fx._HITS_LOCK:
-                fx._HITS = []
-            label = text.strip().split("\n")[0][:60]
-            _scan = _NativeScan(fx, target_set, endpoints, threads, label)
-            threading.Thread(target=_scan.run, daemon=True).start()
-        return _j({"ok": True, "total": _scan.stats.total,
+        label = text.strip().split("\n")[0][:60]
+        scan, err = _begin_scan(fx, target_set, endpoints, threads, label)
+        if err:
+            return _j({"ok": False, "error": err})
+        return _j({"ok": True, "total": scan.stats.total,
                    "targets": target_set.count, "parse_errors": parse_errors})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def scan_start_file(path, protocols_json, threads):
+    """Import & Scan: parse targets out of a file with the engine's smart
+    parser (TXT/JSON/CSV/XLSX...), then scan them like typed targets."""
+    try:
+        fx = _engine()
+        endpoints = _endpoints_for(json.loads(protocols_json))
+        if not endpoints:
+            return _j({"ok": False, "error": "no protocols selected"})
+        target_set, unmatched, _records = fx.parse_file_targets(path)
+        unmatched_n = unmatched if isinstance(unmatched, int) else len(unmatched or [])
+        if target_set.count == 0:
+            return _j({"ok": False, "error": "no targets found in file",
+                       "unmatched": unmatched_n})
+        label = os.path.basename(path)[:60]
+        scan, err = _begin_scan(fx, target_set, endpoints,
+                                max(1, min(300, int(threads))), label)
+        if err:
+            return _j({"ok": False, "error": err})
+        return _j({"ok": True, "total": scan.stats.total,
+                   "targets": target_set.count, "unmatched": unmatched_n})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def scan_start_providers(keys_json, protocols_json, threads):
+    """Scan provider CIDR ranges: built-in provider keys, or 'ext:<slug>'
+    for providers synced into the external DB."""
+    try:
+        fx = _engine()
+        keys = json.loads(keys_json)
+        endpoints = _endpoints_for(json.loads(protocols_json))
+        if not endpoints:
+            return _j({"ok": False, "error": "no protocols selected"})
+        builtin = [k for k in keys if not k.startswith("ext:")]
+        target_sets = []
+        if builtin:
+            target_sets.append(fx.provider_targets(builtin))
+        for key in keys:
+            if key.startswith("ext:"):
+                cidrs = fx._provider_db_cidrs(key[4:], 4)
+                if cidrs:
+                    ts, _e = fx.parse_targets(",".join(str(c) for c in cidrs))
+                    target_sets.append(ts)
+        if not target_sets:
+            return _j({"ok": False, "error": "no ranges for those providers"})
+        merged = target_sets[0]
+        for extra in target_sets[1:]:
+            merged = fx.TargetSet(list(merged.segs) + list(extra.segs))
+        if merged.count == 0:
+            return _j({"ok": False, "error": "provider ranges are empty"})
+        label = "Providers: " + ", ".join(keys)[:55]
+        scan, err = _begin_scan(fx, merged, endpoints,
+                                max(1, min(300, int(threads))), label)
+        if err:
+            return _j({"ok": False, "error": err})
+        return _j({"ok": True, "total": scan.stats.total, "targets": merged.count})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+_SCAN_FIELDS = ["host", "ip", "scheme", "port", "code", "state",
+                "provider", "ip_provider", "cdn", "server", "elapsed_ms"]
+
+
+def scan_export(fmt):
+    """Export the current scan hits with the engine's own exporter, so the
+    file format and layout are identical to the Termux build's."""
+    try:
+        fx = _engine()
+        with fx._HITS_LOCK:
+            hits = list(fx._HITS)
+        if not hits:
+            return _j({"ok": False, "error": "no hits to export yet"})
+        label = _scan.label if _scan is not None else "scan"
+        paths = fx.export_rows(hits, _SCAN_FIELDS, label, "scan", fmt=fmt)
+        return _j({"ok": True, "files": [str(p) for p in paths], "count": len(hits)})
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
@@ -332,7 +443,7 @@ def scan_poll():
             "ok": True,
             "running": not scan.finished,
             "stopping": scan.stop_flag.is_set() and not scan.finished,
-            "done": st.done, "total": st.total,
+            "done": st.requests_completed, "total": st.total,
             "hits_count": st.hits, "errors": st.errors,
             "by_code": dict(st.by_code),
             "elapsed": round(time.time() - scan.started, 1),
@@ -347,5 +458,367 @@ def scan_stop():
         if _scan is not None:
             _scan.stop_flag.set()
         return _j({"ok": True})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+# --------------------------------------------------------------------------
+# Engine settings (menu 16) — the same CFG the .py uses, persisted by the
+# engine itself, so app and Termux stay in lock-step on the same data dir.
+# --------------------------------------------------------------------------
+
+def settings_get():
+    try:
+        fx = _engine()
+        keys = [k for k in fx.DEFAULTS if not k.startswith("_")]
+        return _j({"ok": True, "settings": {k: fx.CFG.get(k) for k in keys}})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def settings_set(key, value_json):
+    try:
+        fx = _engine()
+        if key not in fx.DEFAULTS or key.startswith("_"):
+            return _j({"ok": False, "error": "unknown setting: %s" % key})
+        fx.CFG[key] = json.loads(value_json)
+        fx._normalize_config()
+        fx.CFG.save()
+        return settings_get()
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+# --------------------------------------------------------------------------
+# Provider DB: sync + built-in provider list
+# --------------------------------------------------------------------------
+
+def providers_sync():
+    try:
+        fx = _engine()
+        summary = fx._provider_repo_update(force=True)
+        return _j({"ok": True, "summary": _clean(summary)})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def providers_builtin():
+    try:
+        fx = _engine()
+        items = []
+        for key, data in fx.PROVIDERS.items():
+            items.append({
+                "key": key,
+                "name": fx.prov_name(key),
+                "v4": len(data.get("v4", []) or []),
+                "v6": len(data.get("v6", []) or []),
+            })
+        items.sort(key=lambda x: x["name"].lower())
+        return _j({"ok": True, "providers": items})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+# --------------------------------------------------------------------------
+# Port scanner (native job, same poll pattern as the network scanner)
+# --------------------------------------------------------------------------
+
+_pscan = None
+_pscan_lock = threading.Lock()
+
+
+class _PortScan:
+    def __init__(self, fx, ip, label, ports, udp, threads):
+        self.fx = fx
+        self.ip = ip
+        self.label = label
+        self.ports = ports
+        self.udp = udp
+        self.threads = threads
+        self.done = 0
+        self.lock = threading.Lock()
+        self.stop_flag = threading.Event()
+        self.finished = False
+        self.started = time.time()
+        self.stats = fx.ScanStats(len(ports), "Port Scan", threads) if udp else None
+
+    def run(self):
+        fx = self.fx
+        timeout = float(fx.CFG.get("port_timeout", 1.0))
+        if self.udp:
+            with fx._UDP_PORT_HITS_LOCK:
+                fx._UDP_PORT_HITS = []
+
+            def uwork(port):
+                if self.stop_flag.is_set():
+                    return
+                try:
+                    fx._udp_port_worker(port, self.stats, self.ip, timeout, None)
+                except Exception:  # noqa: BLE001
+                    pass
+                with self.lock:
+                    self.done += 1
+
+            with ThreadPoolExecutor(max_workers=self.threads) as pool:
+                list(pool.map(uwork, self.ports))
+        else:
+            def work(port):
+                if self.stop_flag.is_set():
+                    return
+                try:
+                    openp, ms, banner = fx._tcp_probe(self.ip, port, timeout, True)
+                    if openp:
+                        row = {"port": port, "service": fx.SERVICES.get(port, ""),
+                               "ms": round(ms, 1), "banner": banner, "proto": "tcp"}
+                        with fx._PORT_HITS_LOCK:
+                            fx._PORT_HITS.append(row)
+                except Exception:  # noqa: BLE001
+                    pass
+                with self.lock:
+                    self.done += 1
+
+            with fx._PORT_HITS_LOCK:
+                fx._PORT_HITS = []
+            with ThreadPoolExecutor(max_workers=self.threads) as pool:
+                list(pool.map(work, self.ports))
+        self.finished = True
+        try:
+            hits = self.hits()
+            fx.add_history("Port Scan", self.label,
+                           "%d open / %d ports" % (len(hits), len(self.ports)))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def hits(self):
+        fx = self.fx
+        if self.udp:
+            with fx._UDP_PORT_HITS_LOCK:
+                rows = list(fx._UDP_PORT_HITS)
+            return [dict(r, proto="udp") if isinstance(r, dict) else {"port": r, "proto": "udp"}
+                    for r in rows]
+        with fx._PORT_HITS_LOCK:
+            return list(fx._PORT_HITS)
+
+
+def port_scan_start(params_json):
+    global _pscan
+    try:
+        fx = _engine()
+        params = json.loads(params_json)
+        raw = (params.get("target") or "").strip()
+        spec = (params.get("ports") or "").strip()
+        udp = bool(params.get("udp", False))
+        threads = max(1, min(300, int(params.get("threads", 100))))
+        if not raw or not spec:
+            return _j({"ok": False, "error": "target and ports are required"})
+        host = fx.clean_host(raw)
+        ip = host if fx.is_ip(host) else fx.resolve_v4(host)
+        if not ip:
+            return _j({"ok": False, "error": "could not resolve target"})
+        ports = fx.parse_plain_ports(spec)
+        if not ports:
+            return _j({"ok": False, "error": "no valid ports in spec"})
+        with _pscan_lock:
+            if _pscan is not None and not _pscan.finished:
+                return _j({"ok": False, "error": "a port scan is already running"})
+            _pscan = _PortScan(fx, ip, raw, ports, udp, threads)
+            threading.Thread(target=_pscan.run, daemon=True).start()
+        return _j({"ok": True, "total": len(ports), "ip": ip})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def port_scan_poll():
+    try:
+        scan = _pscan
+        if scan is None:
+            return _j({"ok": True, "running": False, "done": 0, "total": 0, "hits": []})
+        return _j({
+            "ok": True, "running": not scan.finished,
+            "done": scan.done, "total": len(scan.ports),
+            "elapsed": round(time.time() - scan.started, 1),
+            "hits": sorted(scan.hits(), key=lambda r: r.get("port", 0)),
+        })
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def port_scan_stop():
+    try:
+        if _pscan is not None:
+            _pscan.stop_flag.set()
+        return _j({"ok": True})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+# --------------------------------------------------------------------------
+# Reverse lookup, CDN finder, subdomains, Dosu (aggregated passive sources)
+# --------------------------------------------------------------------------
+
+def reverse_lookup(query):
+    try:
+        fx = _engine()
+        q = fx.clean_host(query.strip())
+        ip = q if fx.is_ip(q) else fx.resolve_v4(q)
+        if not ip:
+            return _j({"ok": False, "error": "could not resolve query"})
+        out = {"ok": True, "query": q, "ip": ip}
+        try:
+            out["ptr"] = fx.ptr_lookup(ip)
+        except Exception:  # noqa: BLE001
+            out["ptr"] = ""
+        try:
+            out["hosts"] = fx._reverse_ip_hackertarget(ip)
+        except Exception as exc:  # noqa: BLE001
+            out["hosts"] = []
+            out["hosts_error"] = str(exc)[:100]
+        try:
+            out["asn"] = fx.asn_lookup(ip)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            out["geo"] = fx.geo_lookup(ip)
+        except Exception:  # noqa: BLE001
+            pass
+        return _j(_clean(out))
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def cdn_check(host):
+    try:
+        fx = _engine()
+        root = fx.clean_host(host.strip())
+        session = fx.new_session()
+        doc, results = fx._collect_content_delivery_graph(root, session)
+        out = {"ok": True, "host": root, "doc_ok": bool(doc.get("ok"))}
+        if not doc.get("ok"):
+            out["error"] = str(doc.get("error") or "could not fetch the site")[:160]
+        rows = []
+        for r in results or []:
+            if isinstance(r, dict):
+                rows.append({k: r.get(k) for k in
+                             ("host", "ip", "cdn", "confidence_level", "confidence",
+                              "provider", "asn", "asn_holder", "cname") if k in r})
+        out["hosts"] = _clean(rows)
+        try:
+            fx.add_history("CDN Finder", root, "%d hosts" % len(rows))
+        except Exception:  # noqa: BLE001
+            pass
+        return _j(out)
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def _aggregate(fn_map, arg):
+    """Run passive source functions in parallel; merge their host sets."""
+    found = set()
+    by_source = {}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = {pool.submit(fn, arg): name for name, fn in fn_map.items()}
+        for fut in futures:
+            name = futures[fut]
+            try:
+                values = fut.result() or set()
+                hosts = {str(v).strip().lower() for v in values if v}
+                by_source[name] = len(hosts)
+                found |= hosts
+            except Exception:  # noqa: BLE001
+                by_source[name] = 0
+    return sorted(found), by_source
+
+
+def subdomains(domain):
+    try:
+        fx = _engine()
+        d = fx.clean_host(domain.strip())
+        sources = {
+            "crt.sh": fx._src_crtsh, "hackertarget": fx._src_hackertarget,
+            "alienvault": fx._src_alienvault, "rapiddns": fx._src_rapiddns,
+            "jldc": fx._src_jldc, "urlscan": fx._src_urlscan,
+            "wayback": fx._src_wayback, "dnsniffer": fx._src_dnsniffer,
+        }
+        hosts, by_source = _aggregate(sources, d)
+        try:
+            fx.add_history("Subdomain Finder", d, "%d found" % len(hosts))
+        except Exception:  # noqa: BLE001
+            pass
+        return _j({"ok": True, "domain": d, "hosts": hosts, "by_source": by_source})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def dosu(keyword):
+    try:
+        fx = _engine()
+        kw = keyword.strip()
+        sources = {
+            "crt.sh": fx._dosu_crtsh, "urlscan": fx._dosu_urlscan,
+            "wayback": fx._dosu_wayback, "commoncrawl": fx._dosu_commoncrawl,
+            "otx": fx._dosu_otx, "dnsniffer": fx._dosu_dnsniffer,
+        }
+        hosts, by_source = _aggregate(sources, kw)
+        try:
+            fx.add_history("Dosu Finder", kw, "%d found" % len(hosts))
+        except Exception:  # noqa: BLE001
+            pass
+        return _j({"ok": True, "keyword": kw, "hosts": hosts, "by_source": by_source})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+# --------------------------------------------------------------------------
+# Saved scans (checkpoints) + custom rules
+# --------------------------------------------------------------------------
+
+def saved_scans():
+    try:
+        fx = _engine()
+        items = fx.list_scan_checkpoints()
+        for item in items:
+            spec = (item.get("extra") or {}).get("resume_spec") or {}
+            item["resumable"] = bool(spec)
+            item.pop("extra", None)
+        return _j({"ok": True, "scans": _clean(items)})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def saved_scan_resume(key):
+    try:
+        fx = _engine()
+        ck = fx.load_checkpoint(key)
+        if not ck:
+            return _j({"ok": False, "error": "checkpoint not found"})
+        spec = (ck.get("extra") or {}).get("resume_spec") or {}
+        if not spec:
+            return _j({"ok": False, "error": "this checkpoint has no resume data"})
+        target_set = fx._deserialize_target_set(spec["targets"])
+        endpoints = [(str(s), int(p)) for s, p in spec["endpoints"]]
+        scan, err = _begin_scan(fx, target_set, endpoints, 50,
+                                "Resume: " + str(key)[:40],
+                                skip_first=int(ck.get("done", 0)))
+        if err:
+            return _j({"ok": False, "error": err})
+        return _j({"ok": True, "total": scan.stats.total,
+                   "skipped": int(ck.get("done", 0))})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def saved_scan_delete(key):
+    try:
+        fx = _engine()
+        fx.clear_checkpoint(key)
+        return _j({"ok": True})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def rules_list():
+    try:
+        fx = _engine()
+        return _j({"ok": True, "rules": _clean(fx._load_custom_network_rules())})
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
