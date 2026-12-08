@@ -91,8 +91,8 @@ class ScanService : Service() {
             Notification.Builder(this)
         }
         return builder
-            .setContentTitle("FinderX চলছে")
-            .setContentText("Console-এ progress দেখা যাচ্ছে — scan background-এও চলবে")
+            .setContentTitle("FinderX is running")
+            .setContentText("Progress is in the Console — scans keep running in the background")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(openIntent)
             .setOngoing(true)
