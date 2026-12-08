@@ -64,6 +64,27 @@ object NetworkBridge {
             .mapNotNull { it.gateway?.hostAddress }
             .distinct()
 
+        // Every DNS server, not just the first: the active network's list
+        // comes first, then any extra servers other networks carry (a
+        // secondary like 8.8.4.4 next to 8.8.8.8, extra DHCP servers, or
+        // the underlying network while a VPN is the active one). Order is
+        // preserved and duplicates are dropped, so nothing gets missed.
+        val allDns = lp.dnsServers.mapNotNull { it.hostAddress }.toMutableList()
+        try {
+            for (other in cm.allNetworks) {
+                if (other == network) continue
+                val otherLp = try { cm.getLinkProperties(other) } catch (e: Exception) { null }
+                    ?: continue
+                for (dns in otherLp.dnsServers) {
+                    val host = dns.hostAddress ?: continue
+                    if (host !in allDns) allDns.add(host)
+                }
+            }
+        } catch (e: Exception) {
+            // allNetworks needs no permission on modern Android, but stay
+            // safe on OEM builds: the active network's list still stands.
+        }
+
         val networkType = buildString {
             append(kind.ifBlank { "Unknown" })
             if (operator.isNotBlank()) append(" · ").append(operator)
@@ -78,7 +99,7 @@ object NetworkBridge {
         } else ""
 
         return Snapshot(
-            dnsServers = lp.dnsServers.mapNotNull { it.hostAddress }.distinct(),
+            dnsServers = allDns.distinct(),
             localIps = lp.linkAddresses.map { it.address.hostAddress.orEmpty() }.filter { it.isNotBlank() },
             gateways = gateways,
             iface = lp.interfaceName ?: "",
