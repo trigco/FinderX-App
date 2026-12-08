@@ -224,6 +224,7 @@ private fun FxCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun Kv(label: String, value: String, copyable: Boolean = false) {
     val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
     Row(Modifier.fillMaxWidth()) {
         Text(label, color = NxMuted, fontSize = 13.sp, modifier = Modifier.weight(0.35f))
         Text(
@@ -232,7 +233,12 @@ private fun Kv(label: String, value: String, copyable: Boolean = false) {
             fontFamily = FontFamily.Monospace,
             modifier = Modifier
                 .weight(0.65f)
-                .then(if (copyable) Modifier.clickable { clipboard.setText(AnnotatedString(value)) } else Modifier),
+                .then(
+                    if (copyable) Modifier.clickable {
+                        clipboard.setText(AnnotatedString(value))
+                        toastCopied(ctx)
+                    } else Modifier
+                ),
         )
     }
 }
@@ -251,13 +257,30 @@ private fun ErrorCard(error: String?) {
 }
 
 @Composable
-private fun BusyRow(busy: Boolean, label: String = "Working…") {
+private fun BusyRow(busy: Boolean, label: String = "Working") {
     if (busy) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CircularProgressIndicator(color = NxGreen, modifier = Modifier.height(18.dp))
-            Text(label, color = NxMuted, fontSize = 13.sp)
+        var seconds by remember { mutableStateOf(0) }
+        LaunchedEffect(busy) {
+            seconds = 0
+            while (true) {
+                delay(1000)
+                seconds++
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LinearProgressIndicator(
+                color = NxGreen,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp),
+            )
+            Text("$label… ${seconds}s", color = NxMuted, fontSize = 12.sp)
         }
     }
+}
+
+private fun toastCopied(ctx: Context) {
+    android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
 }
 
 /** Runs a blocking NativeApi call off the UI thread; result or error comes back as state. */
@@ -435,6 +458,7 @@ private fun ScanNative() {
                                 )
                             }
                             clipboard.setText(AnnotatedString(text))
+                            toastCopied(ctx)
                         }) { Text("Copy all", fontSize = 12.sp) }
                         listOf("txt", "json", "csv").forEach { fmt ->
                             TextButton(onClick = {
@@ -482,6 +506,7 @@ private fun ScanNative() {
                                 )
                             )
                         )
+                        toastCopied(ctx)
                     },
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -792,6 +817,7 @@ private fun ResponseNative() {
     var host by remember { mutableStateOf("") }
     var scheme by remember { mutableStateOf("https") }
     var port by remember { mutableStateOf("") }
+    var proxy by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<JSONObject?>(null) }
@@ -819,12 +845,18 @@ private fun ResponseNative() {
                         modifier = Modifier.weight(1f),
                     )
                 }
+                OutlinedTextField(
+                    value = proxy, onValueChange = { proxy = it },
+                    label = { Text("Proxy (optional) — http://host:port or socks5://host:port") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Button(
                     onClick = {
                         busy = true; error = null; result = null
                         scope.launch {
                             val clean = host.trim().substringAfter("://").substringBefore("/")
-                            val res = api("response_check", arrayOf(clean, scheme, port.toIntOrNull() ?: 0))
+                            val res = api("response_check", arrayOf(clean, scheme, port.toIntOrNull() ?: 0, proxy.trim()))
                             busy = false
                             if (res.optBoolean("ok")) result = res
                             else error = res.optString("error", "check failed")
@@ -879,6 +911,7 @@ private fun ProvidersNative() {
     var loaded by remember { mutableStateOf(false) }
     var syncing by remember { mutableStateOf(false) }
     var syncNote by remember { mutableStateOf<String?>(null) }
+    var syncError by remember { mutableStateOf<String?>(null) }
 
     suspend fun reloadProviders() {
         val res = api("providers", emptyArray())
@@ -936,7 +969,7 @@ private fun ProvidersNative() {
                 )
                 Button(
                     onClick = {
-                        syncing = true; syncNote = null; error = null
+                        syncing = true; syncNote = null; syncError = null
                         scope.launch {
                             val res = api("providers_sync", emptyArray())
                             syncing = false
@@ -947,7 +980,7 @@ private fun ProvidersNative() {
                                     "failed ${(s?.optJSONArray("failed")?.length() ?: 0)}"
                                 reloadProviders()
                             } else {
-                                error = res.optString("error", "sync failed")
+                                syncError = res.optString("error", "sync failed")
                             }
                         }
                     },
@@ -955,9 +988,9 @@ private fun ProvidersNative() {
                     colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text(if (syncing) "Syncing…" else "Sync provider DB now", fontWeight = FontWeight.Bold) }
-                BusyRow(syncing)
+                BusyRow(syncing, "Syncing provider feeds")
                 syncNote?.let { Text(it, color = NxGreen, fontSize = 12.sp) }
-                ErrorCard(error)
+                ErrorCard(syncError)
             }
         }
         item {
@@ -1353,6 +1386,7 @@ private fun ReverseNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1408,7 +1442,10 @@ private fun ReverseNative() {
                     Text(host, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { clipboard.setText(AnnotatedString(host)) })
+                            .clickable {
+                                clipboard.setText(AnnotatedString(host))
+                                toastCopied(ctx)
+                            })
                 }
             }
         }
@@ -1421,6 +1458,8 @@ private fun ReverseNative() {
 private fun CdnNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
     var host by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1437,10 +1476,10 @@ private fun CdnNative() {
             FxCard {
                 OutlinedTextField(
                     value = host, onValueChange = { host = it },
-                    label = { Text("Domain, e.g. example.com") }, singleLine = true,
+                    label = { Text("Domain or IP address") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Builds the site's content-delivery graph — the page, its resource hosts and CNAME chain — and fingerprints each host's CDN, provider and ASN.",
+                Text("For a domain it builds the content-delivery graph — the page, its resource hosts and CNAME chain. For an IP it probes the endpoint directly. Each host gets fingerprinted for CDN, provider and ASN.",
                     color = NxMuted, fontSize = 12.sp)
                 Button(
                     onClick = {
@@ -1470,7 +1509,14 @@ private fun CdnNative() {
         }
         items(rows) { r ->
             FxCard {
-                Row(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            clipboard.setText(AnnotatedString(r.optString("host")))
+                            toastCopied(ctx)
+                        }
+                ) {
                     Text(r.optString("host"), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     val cdn = r.optString("cdn")
                     if (cdn.isNotBlank() && cdn != "—") {
@@ -1481,7 +1527,10 @@ private fun CdnNative() {
                     r.optString("ip"),
                     r.optString("provider"),
                     r.optString("asn_holder"),
+                    r.optString("server"),
+                    if (r.optInt("code") != 0) "HTTP ${r.optInt("code")}" else "",
                     r.optString("confidence_level").takeIf { it.isNotBlank() }?.let { "confidence: $it" } ?: "",
+                    r.optString("error"),
                 ).filter { it.isNotBlank() }
                 if (bits.isNotEmpty()) Text(bits.joinToString(" · "), color = NxMuted, fontSize = 12.sp)
                 val cname = r.opt("cname")
@@ -1571,7 +1620,10 @@ private fun HostListNative(title: String, hint: String, button: String, apiFn: S
                 Text(host, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { clipboard.setText(AnnotatedString(host)) })
+                        .clickable {
+                            clipboard.setText(AnnotatedString(host))
+                            toastCopied(ctx)
+                        })
             }
         }
     }
@@ -1901,6 +1953,8 @@ private fun EngineSettingsNative() {
 @Composable
 private fun HistoryNative() {
     val api = rememberApi()
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
     var entries by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
 
@@ -1929,7 +1983,14 @@ private fun HistoryNative() {
                     Text(e.optString("time"), color = NxMuted, fontSize = 12.sp)
                 }
                 if (e.optString("target").isNotBlank()) {
-                    Text(e.optString("target"), fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                    Text(
+                        e.optString("target"),
+                        fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                        modifier = Modifier.clickable {
+                            clipboard.setText(AnnotatedString(e.optString("target")))
+                            toastCopied(ctx)
+                        },
+                    )
                 }
                 if (e.optString("info").isNotBlank()) {
                     Text(e.optString("info"), color = NxMuted, fontSize = 12.sp)
