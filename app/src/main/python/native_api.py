@@ -62,7 +62,54 @@ def _engine():
         sys.modules["finderx_engine"] = mod
         spec.loader.exec_module(mod)  # __name__ != "__main__": no menu starts
         _fx = mod
+        _install_dns_fallback(mod)
         return _fx
+
+
+_dns_fallback_installed = False
+
+
+def _install_dns_fallback(fx):
+    """On Android the OS resolver intermittently returns NODATA for real
+    hosts (raw.githubusercontent.com, youtube.com, ...) depending on the
+    network's DNS, while the engine's own DoH path resolves them fine.
+    Every requests-based engine call (provider sync, CDN fetch, passive
+    sources) relies on socket.getaddrinfo alone — so give getaddrinfo a
+    DoH fallback that only fires when the OS lookup fails. Termux is
+    untouched: this patch exists only inside the app process."""
+    global _dns_fallback_installed
+    if _dns_fallback_installed:
+        return
+    _dns_fallback_installed = True
+    import socket as _socket
+    orig = _socket.getaddrinfo
+    local = threading.local()
+
+    def patched(host, port, family=0, type=0, proto=0, flags=0):
+        try:
+            return orig(host, port, family, type, proto, flags)
+        except (OSError, _socket.gaierror):
+            if getattr(local, "busy", False) or not isinstance(host, str) or not host:
+                raise
+            local.busy = True
+            try:
+                out = []
+                socktype = type or _socket.SOCK_STREAM
+                if family in (0, _socket.AF_UNSPEC, _socket.AF_INET):
+                    for ip in fx.doh_values(host, "A") or []:
+                        out.append((_socket.AF_INET, socktype, proto, "", (ip, port or 0)))
+                if family in (0, _socket.AF_UNSPEC, _socket.AF_INET6):
+                    for ip in fx.doh_values(host, "AAAA") or []:
+                        out.append((_socket.AF_INET6, socktype, proto, "", (ip, port or 0, 0, 0)))
+                if out:
+                    return out
+            except Exception:  # noqa: BLE001 - fall through to the real error
+                pass
+            finally:
+                local.busy = False
+            raise
+
+    _socket.getaddrinfo = patched
 
 
 def _clean(obj):
@@ -144,12 +191,17 @@ def ptr_lookup(ip):
 # One-shot tools
 # --------------------------------------------------------------------------
 
-def response_check(host, scheme="https", port=0):
+def response_check(host, scheme="https", port=0, proxy=""):
     try:
         fx = _engine()
         if not port:
             port = 443 if scheme == "https" else 80
         session = fx.new_session()
+        proxy = (proxy or "").strip()
+        if proxy:
+            if "://" not in proxy:
+                proxy = "http://" + proxy
+            session.proxies.update({"http": proxy, "https": proxy})
         ip, res = fx._one_shot_check(host, scheme, int(port), session)
         out = {"ok": True, "host": host, "ip": ip, "scheme": scheme, "port": int(port)}
         if isinstance(res, dict):
@@ -443,7 +495,7 @@ def scan_poll():
             "ok": True,
             "running": not scan.finished,
             "stopping": scan.stop_flag.is_set() and not scan.finished,
-            "done": st.requests_completed, "total": st.total,
+            "done": scan.skip_first + st.done, "total": st.total,
             "hits_count": st.hits, "errors": st.errors,
             "by_code": dict(st.by_code),
             "elapsed": round(time.time() - scan.started, 1),
@@ -494,10 +546,24 @@ def settings_set(key, value_json):
 # --------------------------------------------------------------------------
 
 def providers_sync():
+    """The engine's summary fetch only tries the primary repo
+    (raw.githubusercontent.com), which some networks cannot resolve; its
+    per-file fetcher already knows mirrors. Retry the whole update with
+    each mirror promoted to primary before giving up."""
     try:
         fx = _engine()
-        summary = fx._provider_repo_update(force=True)
-        return _j({"ok": True, "summary": _clean(summary)})
+        original = fx._PROVIDER_REPO
+        last_exc = None
+        for root in [original] + list(fx._PROVIDER_MIRRORS):
+            try:
+                fx._PROVIDER_REPO = root
+                summary = fx._provider_repo_update(force=True)
+                return _j({"ok": True, "summary": _clean(summary), "source": root})
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+            finally:
+                fx._PROVIDER_REPO = original
+        return _err(last_exc or RuntimeError("sync failed"))
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
@@ -690,6 +756,46 @@ def cdn_check(host):
     try:
         fx = _engine()
         root = fx.clean_host(host.strip())
+        if fx.is_ip(root):
+            # IP mode: no page to crawl — probe the endpoint directly and
+            # fingerprint whatever answers (CDN / provider / ASN / server).
+            session = fx.new_session()
+            res = None
+            used_scheme = "https"
+            for scheme, port in (("https", 443), ("http", 80)):
+                res = fx.probe_endpoint(session, root, scheme, port)
+                used_scheme = scheme
+                if res.get("ok"):
+                    break
+            res = res or {}
+            headers = res.get("headers") or {}
+            info = fx.detect_cdn(headers, root, host=root) if headers else {}
+            _pkey = fx.RANGES.lookup(root)
+            row = {
+                "host": root, "ip": root,
+                "cdn": info.get("cdn", "") if isinstance(info, dict) else "",
+                "provider": fx.prov_name(_pkey) if _pkey else "",
+                "scheme": used_scheme,
+                "code": res.get("code", 0),
+                "server": headers.get("Server", "") if isinstance(headers, dict) else "",
+            }
+            try:
+                asn = fx.asn_lookup(root)
+                if isinstance(asn, dict):
+                    row["asn"] = asn.get("asn", "")
+                    row["asn_holder"] = asn.get("holder", "")
+                    if not row["provider"]:
+                        row["provider"] = asn.get("holder", "")
+            except Exception:  # noqa: BLE001
+                pass
+            if not res.get("ok"):
+                row["error"] = str(res.get("error") or "no answer on 443/80")[:140]
+            try:
+                fx.add_history("CDN Finder", root, "IP probe")
+            except Exception:  # noqa: BLE001
+                pass
+            return _j({"ok": True, "host": root, "doc_ok": bool(res.get("ok")),
+                       "hosts": _clean([row])})
         session = fx.new_session()
         doc, results = fx._collect_content_delivery_graph(root, session)
         out = {"ok": True, "host": root, "doc_ok": bool(doc.get("ok"))}
