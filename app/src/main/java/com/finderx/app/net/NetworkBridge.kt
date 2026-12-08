@@ -107,7 +107,9 @@ object NetworkBridge {
 
         val networkType = buildString {
             append(kind.ifBlank { "Unknown" })
-            if (operator.isNotBlank()) append(" · ").append(operator)
+            // The operator belongs to the SIM, not to the active network:
+            // on WiFi the carrier name must not leak into the label.
+            if (kind == "Mobile" && operator.isNotBlank()) append(" · ").append(operator)
             if (transports.contains("VPN")) append(" · VPN")
         }
 
