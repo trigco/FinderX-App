@@ -191,9 +191,14 @@ def ptr_lookup(ip):
 # One-shot tools
 # --------------------------------------------------------------------------
 
-def response_check(host, scheme="https", port=0, proxy=""):
+def response_check(host, scheme="https", port=0, proxy="", method=""):
+    """Full-fidelity one-shot check, mirroring the console Response
+    Analyzer Pro: probe + CDN fingerprint + security headers + TLS/SNI
+    details + provider/ASN. Method and proxy are native extras: the
+    proxy accepts any format (host:port, user:pass@host:port, full URL)."""
     try:
         fx = _engine()
+        host = fx.clean_host(host.strip())
         if not port:
             port = 443 if scheme == "https" else 80
         session = fx.new_session()
@@ -202,21 +207,77 @@ def response_check(host, scheme="https", port=0, proxy=""):
             if "://" not in proxy:
                 proxy = "http://" + proxy
             session.proxies.update({"http": proxy, "https": proxy})
-        ip, res = fx._one_shot_check(host, scheme, int(port), session)
-        out = {"ok": True, "host": host, "ip": ip, "scheme": scheme, "port": int(port)}
-        if isinstance(res, dict):
-            for key in ("code", "state", "status", "reason", "server", "cdn",
-                        "provider", "ip_provider", "location", "elapsed_ms",
-                        "title", "error"):
-                if key in res:
-                    out[key] = res[key]
-            headers = res.get("headers")
-            if isinstance(headers, dict):
-                out["headers"] = {str(k): str(v) for k, v in list(headers.items())[:30]}
-            out.setdefault("raw_keys", sorted(str(k) for k in res.keys()))
-        else:
-            out["result"] = str(res)
-        return _j(out)
+        ip = host if fx.is_ip(host) else fx.resolve_v4(host)
+        res = fx.probe_endpoint(
+            session, host, scheme, int(port), resolved_ip=ip,
+            method=(method or "").strip().upper() or None,
+            timeout=max(8.0, float(fx.CFG.get("timeout", 5.0))),
+        )
+        headers = res.get("headers") or {}
+        lh = {str(k).lower(): str(v) for k, v in headers.items()}
+        out = {
+            "ok": True, "host": host, "ip": ip, "scheme": scheme, "port": int(port),
+            "code": res.get("code", 0), "elapsed_ms": res.get("elapsed_ms", 0),
+            "error": res.get("error", ""), "ssl_error": bool(res.get("ssl_error")),
+            "location": res.get("location") or lh.get("location", ""),
+            "server": lh.get("server", ""),
+            "headers": {str(k): str(v) for k, v in list(headers.items())[:40]},
+            "method": (method or "").strip().upper() or str(fx.CFG.get("method", "GET")),
+        }
+        if res.get("ok"):
+            try:
+                info = fx.detect_cdn(headers, ip)
+                if isinstance(info, dict):
+                    out["cdn"] = info.get("cdn") or ""
+                    out["cdn_score"] = info.get("score", 0)
+                    out["origin"] = info.get("origin") or ""
+            except Exception:  # noqa: BLE001
+                pass
+            security = {
+                "strict-transport-security": "HSTS",
+                "content-security-policy": "CSP",
+                "x-content-type-options": "X-Content-Type-Options",
+                "x-frame-options": "X-Frame-Options",
+                "referrer-policy": "Referrer-Policy",
+                "permissions-policy": "Permissions-Policy",
+            }
+            out["security_headers"] = [label for k, label in security.items() if k in lh]
+            interesting = (
+                "date", "cache-control", "etag", "age", "vary", "via", "x-cache",
+                "cf-ray", "cf-cache-status", "x-amz-cf-pop", "x-served-by",
+                "x-request-id", "x-powered-by", "alt-svc", "content-type",
+                "content-encoding", "content-length", "connection",
+            )
+            out["interesting"] = {k: lh[k][:160] for k in interesting if k in lh}
+            key = fx.RANGES.lookup(ip) if ip and fx.is_ip(ip) else None
+            out["provider"] = fx.prov_name(key) if key else ""
+            try:
+                ext = fx._provider_db_lookup(ip)
+                if ext:
+                    out["provider"] = ext.get("name") or out["provider"]
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                asn = fx.asn_lookup(ip)
+                if isinstance(asn, dict) and asn:
+                    out["asn"] = asn.get("asn", "")
+                    out["asn_holder"] = asn.get("holder", "")
+            except Exception:  # noqa: BLE001
+                pass
+            if scheme == "https" and ip:
+                try:
+                    tls = fx._tls_fingerprint(host, ip)
+                    if isinstance(tls, dict) and tls:
+                        tls["sni"] = host
+                        out["tls"] = tls
+                except Exception:  # noqa: BLE001
+                    pass
+        try:
+            fx.add_history("Response Analyzer Pro", host,
+                           "%s %s" % (out["method"], out["code"] or out["error"] or ""))
+        except Exception:  # noqa: BLE001
+            pass
+        return _j(_clean(out))
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
