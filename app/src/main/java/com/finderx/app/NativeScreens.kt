@@ -1897,6 +1897,9 @@ private fun EngineSettingsNative() {
 }
 
 // ------------------------------------------------------------------ history
+
+@Composable
+private fun HistoryNative() {
     val api = rememberApi()
     var entries by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
