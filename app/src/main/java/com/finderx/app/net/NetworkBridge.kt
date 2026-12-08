@@ -28,6 +28,10 @@ object NetworkBridge {
         val transports: List<String> = emptyList(),
         val operator: String = "",
         val privateDns: String = "",
+        val validated: Boolean = false,
+        val metered: Boolean = false,
+        val downKbps: Int = 0,
+        val upKbps: Int = 0,
     )
 
     fun snapshot(context: Context): Snapshot {
@@ -123,6 +127,10 @@ object NetworkBridge {
             transports = transports,
             operator = operator,
             privateDns = privateDns,
+            validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: false,
+            metered = caps?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) } ?: false,
+            downKbps = caps?.linkDownstreamBandwidthKbps ?: 0,
+            upKbps = caps?.linkUpstreamBandwidthKbps ?: 0,
         )
     }
 
