@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="scan"
+        android:enabled="true"
+        android:icon="@drawable/ic_nav_grid"
+        android:shortcutShortLabel="@string/sc_scan"
+        android:shortcutLongLabel="@string/sc_scan_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.finderx.app"
+            android:targetClass="com.finderx.app.MainActivity">
+            <extra android:name="route" android:value="scan" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="dnstest"
+        android:enabled="true"
+        android:icon="@drawable/ic_nav_grid"
+        android:shortcutShortLabel="@string/sc_dns"
+        android:shortcutLongLabel="@string/sc_dns_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.finderx.app"
+            android:targetClass="com.finderx.app.MainActivity">
+            <extra android:name="route" android:value="dnstest" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="console"
+        android:enabled="true"
+        android:icon="@drawable/ic_nav_console"
+        android:shortcutShortLabel="@string/sc_console"
+        android:shortcutLongLabel="@string/sc_console_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.finderx.app"
+            android:targetClass="com.finderx.app.MainActivity">
+            <extra android:name="route" android:value="console" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>
