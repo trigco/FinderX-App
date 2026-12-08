@@ -55,10 +55,26 @@ class AnsiConsole(private val maxRows: Int = 3000) {
         if (row < dirtyFrom) dirtyFrom = row
     }
 
+    // Publishes are posted (main thread) and coalesced: the Python writer
+    // thread only touches the cell grid; the Compose snapshot list is only
+    // ever mutated where Compose reads it. FinderSession sets the poster.
+    @Volatile
+    var poster: (() -> Unit) -> Unit = { it() }
+    private val publishQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun requestPublish() {
+        if (publishQueued.compareAndSet(false, true)) {
+            poster {
+                publishQueued.set(false)
+                synchronized(this) { publish() }
+            }
+        }
+    }
+
     @Synchronized
     fun append(text: String) {
         for (ch in text) feed(ch)
-        publish()
+        requestPublish()
     }
 
     @Synchronized
