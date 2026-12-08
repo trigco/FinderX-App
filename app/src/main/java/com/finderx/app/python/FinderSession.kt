@@ -44,4 +44,20 @@ object FinderSession {
     fun stop() {
         bridge.sendEof()
     }
+
+    /** Route requested by a launcher shortcut or a share intent ("scan",
+     *  "dnstest", "console"). Consumed once by the UI. */
+    @Volatile
+    var pendingRoute: String? = null
+
+    /** Text shared into FinderX (e.g. an IP picked in another app);
+     *  the Scanner adopts it as its targets. Consumed once. */
+    @Volatile
+    var pendingText: String? = null
+
+    /** Keep the process alive + show progress while a native scan runs. */
+    fun startNativeScanWatch(context: Context) {
+        val intent = Intent(context, com.finderx.app.service.NativeScanService::class.java)
+        ContextCompat.startForegroundService(context, intent)
+    }
 }
