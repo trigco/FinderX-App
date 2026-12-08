@@ -7,8 +7,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import java.io.File
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +30,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,6 +39,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +50,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -60,36 +69,60 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val NxGreen = Color(0xFF22C55E)
-private val NxSurface = Color(0xFF0D0D10)
+private val NxSurface = Color(0xFF121218)
+private val NxSurfaceHi = Color(0xFF1B1B23)
+private val NxBorder = Color(0xFF26262F)
+private val NxGreenSoft = Color(0xFF14301D)
+private val NxAmber = Color(0xFFF5A623)
+private val NxBlue = Color(0xFF58A6FF)
 private val NxMuted = Color(0xFF9BA3AF)
 private val NxRed = Color(0xFFF47067)
 
 // ------------------------------------------------------------------ tools
 
-data class ToolDef(val id: String, val title: String, val sub: String, val native: Boolean)
+data class ToolDef(val id: String, val title: String, val sub: String, val native: Boolean, val icon: Int)
 
 val ALL_TOOLS = listOf(
-    ToolDef("scan", "Network Scanner", "IP · CIDR · range · wildcard · domain", true),
-    ToolDef("import", "Import & Scan File", "TXT / JSON / CSV / XLSX targets", true),
-    ToolDef("scan", "Wildcard Range Scan", "e.g. 104.42.1xx.2xx", true),
-    ToolDef("providercidr", "Provider CIDR Ranges", "Scan a provider's official ranges", true),
-    ToolDef("response", "Response Analyzer Pro", "One-shot HTTP/HTTPS check", true),
-    ToolDef("cdn", "CDN / Content Delivery", "Find the CDN behind a site", true),
-    ToolDef("reverse", "Reverse IP / Domain Lookup", "Co-hosted domains on an IP", true),
-    ToolDef("ports", "Port Scanner", "TCP / UDP port checks", true),
-    ToolDef("dnslookup", "DNS Lookup Pro", "All record types + DNSSEC", true),
-    ToolDef("whois", "WHOIS Pro", "RDAP · ASN · geo · PTR", true),
-    ToolDef("subdomains", "Subdomain Finder", "Passive sources + brute force", true),
-    ToolDef("dosu", "Dosu — Deep Keyword Finder", "Hosts matching a keyword", true),
-    ToolDef("sync", "Sync Provider CIDRs", "Refresh built-in provider ranges", false),
-    ToolDef("providers", "Provider CIDR Database", "External provider intelligence", true),
-    ToolDef("history", "Scan History", "Everything you ran, newest first", true),
-    ToolDef("appsettings", "Settings", "App + engine settings", true),
-    ToolDef("dnstest", "DNS Resolver Pro", "UDP / DoH / DoT resolver tests", true),
-    ToolDef("saved", "Saved Scans", "Resume checkpoints", true),
-    ToolDef("rules", "Custom CDN / Provider Rules", "Your own detection rules", true),
-    ToolDef("providers", "External Provider DB", "Lookup + provider list", true),
+    ToolDef("scan", "Network Scanner", "IP · CIDR · range · wildcard · domain", true, R.drawable.ic_tool_scan),
+    ToolDef("import", "Import & Scan File", "TXT / JSON / CSV / XLSX targets", true, R.drawable.ic_tool_import),
+    ToolDef("scan", "Wildcard Range Scan", "e.g. 104.42.1xx.2xx", true, R.drawable.ic_tool_wildcard),
+    ToolDef("providercidr", "Provider CIDR Ranges", "Scan a provider's official ranges", true, R.drawable.ic_tool_provider),
+    ToolDef("response", "Response Analyzer Pro", "One-shot HTTP/HTTPS check", true, R.drawable.ic_tool_response),
+    ToolDef("cdn", "CDN / Content Delivery", "Find the CDN behind a site", true, R.drawable.ic_tool_cdn),
+    ToolDef("reverse", "Reverse IP / Domain Lookup", "Co-hosted domains on an IP", true, R.drawable.ic_tool_reverse),
+    ToolDef("ports", "Port Scanner", "TCP / UDP port checks", true, R.drawable.ic_tool_ports),
+    ToolDef("dnslookup", "DNS Lookup Pro", "All record types + DNSSEC", true, R.drawable.ic_tool_dns),
+    ToolDef("whois", "WHOIS Pro", "RDAP · ASN · geo · PTR", true, R.drawable.ic_tool_whois),
+    ToolDef("subdomains", "Subdomain Finder", "Passive sources + brute force", true, R.drawable.ic_tool_subdomains),
+    ToolDef("dosu", "Dosu — Deep Keyword Finder", "Hosts matching a keyword", true, R.drawable.ic_tool_dosu),
+    ToolDef("sync", "Sync Provider CIDRs", "Refresh built-in provider ranges", false, R.drawable.ic_tool_sync),
+    ToolDef("providers", "Provider CIDR Database", "External provider intelligence", true, R.drawable.ic_tool_provider),
+    ToolDef("history", "Scan History", "Everything you ran, newest first", true, R.drawable.ic_tool_history),
+    ToolDef("appsettings", "Settings", "App + engine settings", true, R.drawable.ic_nav_settings),
+    ToolDef("dnstest", "DNS Resolver Pro", "UDP / DoH / DoT resolver tests", true, R.drawable.ic_tool_dnstest),
+    ToolDef("saved", "Saved Scans", "Resume checkpoints", true, R.drawable.ic_tool_saved),
+    ToolDef("rules", "Custom CDN / Provider Rules", "Your own detection rules", true, R.drawable.ic_tool_rules),
+    ToolDef("providers", "External Provider DB", "Lookup + provider list", true, R.drawable.ic_tool_provider),
 )
+
+/** Leading tool icon in a tonal tile — the visual anchor of every row. */
+@Composable
+fun ToolIcon(icon: Int, size: Int = 42) {
+    Box(
+        Modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(NxSurfaceHi),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            tint = NxGreen,
+            modifier = Modifier.size((size * 0.55f).dp),
+        )
+    }
+}
 
 @Composable
 fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
@@ -110,7 +143,8 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
         items(ALL_TOOLS) { tool ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = NxSurface),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, NxBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onOpen(tool) },
@@ -118,19 +152,28 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    ToolIcon(tool.icon)
                     Column(Modifier.weight(1f)) {
                         Text(tool.title, fontWeight = FontWeight.Medium)
                         Text(tool.sub, color = NxMuted, fontSize = 12.sp)
                     }
-                    Text(
-                        if (tool.native) "NATIVE" else "CONSOLE",
-                        color = if (tool.native) NxGreen else NxMuted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (tool.native) NxGreenSoft else NxSurfaceHi)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            if (tool.native) "NATIVE" else "CONSOLE",
+                            color = if (tool.native) NxGreen else NxMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }
@@ -148,10 +191,12 @@ fun NativeToolScreen(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            TextButton(onClick = onBack) { Text("‹ Tools") }
+            TextButton(onClick = onBack) { Text("‹ Tools", color = NxGreen) }
+            ToolIcon(tool.icon, size = 34)
             Text(tool.title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
         }
         val openScanner = { onOpenTool(ALL_TOOLS.first { it.id == "scan" }) }
@@ -212,12 +257,34 @@ private fun PlaceholderNative(onOpenConsole: () -> Unit) {
 private fun FxCard(content: @Composable ColumnScope.() -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = NxSurface),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, NxBorder),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             content()
         }
+    }
+}
+
+/** HTTP status / state as a small colored pill. */
+@Composable
+fun CodeChip(code: String) {
+    val n = code.toIntOrNull()
+    val (bg, fg) = when {
+        n != null && n in 200..299 -> NxGreenSoft to NxGreen
+        n != null && n in 300..399 -> Color(0xFF3A2C10) to NxAmber
+        n != null && n >= 400 -> Color(0xFF3A1712) to NxRed
+        code.contains("DNS") || code.contains("PTR") -> Color(0xFF12283D) to NxBlue
+        else -> NxSurfaceHi to Color(0xFFE6E6E6)
+    }
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Text(code, color = fg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
     }
 }
 
@@ -480,8 +547,13 @@ private fun ScanNative() {
                 }
                 ErrorCard(error)
                 if (total > 0) {
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = if (total > 0) done.toFloat() / total else 0f,
+                        animationSpec = tween(450),
+                        label = "scanProgress",
+                    )
                     LinearProgressIndicator(
-                        progress = { if (total > 0) done.toFloat() / total else 0f },
+                        progress = { animatedProgress },
                         color = NxGreen,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -489,13 +561,20 @@ private fun ScanNative() {
                         "$done / $total checks · $hitsCount hits · $errors errors · ${elapsed}s",
                         color = NxMuted, fontSize = 12.sp,
                     )
+                    if (running && done == 0) {
+                        Text(
+                            "Working — silent hosts only answer after a full timeout, so first results can take a while on dead ranges.",
+                            color = NxMuted, fontSize = 11.sp,
+                        )
+                    }
                 }
             }
         }
         items(hits) { h ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = NxSurface),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, NxBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
@@ -518,12 +597,7 @@ private fun ScanNative() {
                             fontSize = 14.sp,
                             modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            h.optString("code"),
-                            color = NxGreen,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                        )
+                        CodeChip(h.optString("code").ifBlank { h.optString("state") })
                     }
                     val bits = listOf(
                         h.optString("scheme").uppercase(),
@@ -814,10 +888,13 @@ private fun WhoisNative() {
 private fun ResponseNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
     var host by remember { mutableStateOf("") }
     var scheme by remember { mutableStateOf("https") }
     var port by remember { mutableStateOf("") }
     var proxy by remember { mutableStateOf("") }
+    var method by remember { mutableStateOf("GET") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<JSONObject?>(null) }
@@ -845,9 +922,14 @@ private fun ResponseNative() {
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Text("Method", color = NxMuted, fontSize = 12.sp)
+                FlowChips(
+                    listOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"),
+                    setOf(method),
+                ) { picked -> method = picked.first() }
                 OutlinedTextField(
                     value = proxy, onValueChange = { proxy = it },
-                    label = { Text("Proxy (optional) — http://host:port or socks5://host:port") },
+                    label = { Text("Proxy (optional) — any format: 1.2.3.4:8080 or socks5://…") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -856,7 +938,10 @@ private fun ResponseNative() {
                         busy = true; error = null; result = null
                         scope.launch {
                             val clean = host.trim().substringAfter("://").substringBefore("/")
-                            val res = api("response_check", arrayOf(clean, scheme, port.toIntOrNull() ?: 0, proxy.trim()))
+                            val res = api(
+                                "response_check",
+                                arrayOf(clean, scheme, port.toIntOrNull() ?: 0, proxy.trim(), method),
+                            )
                             busy = false
                             if (res.optBoolean("ok")) result = res
                             else error = res.optString("error", "check failed")
@@ -864,7 +949,7 @@ private fun ResponseNative() {
                     },
                     enabled = !busy && host.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                 ) { Text("Check", fontWeight = FontWeight.Bold) }
                 BusyRow(busy)
                 ErrorCard(error)
@@ -873,24 +958,99 @@ private fun ResponseNative() {
         result?.let { res ->
             item {
                 FxCard {
-                    val code = res.optString("code")
-                    val state = res.optString("state")
-                    Kv("Result", listOf(code, state, res.optString("error")).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" })
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CodeChip(res.optString("code").ifBlank { "—" })
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "${res.optString("method")} ${res.optString("scheme")}://${res.optString("host")}",
+                                fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                            )
+                            Text(
+                                listOf(
+                                    "%.0f ms".format(res.optDouble("elapsed_ms", 0.0)),
+                                    res.optString("error"),
+                                ).filter { it.isNotBlank() }.joinToString(" · "),
+                                color = NxMuted, fontSize = 12.sp,
+                            )
+                        }
+                    }
                     Kv("IP", res.optString("ip"), copyable = true)
                     Kv("Server", res.optString("server").ifBlank { "Not Disclosed" })
-                    Kv("CDN", res.optString("cdn").ifBlank { "Not Found" })
-                    Kv("Provider", res.optString("provider").ifBlank { res.optString("ip_provider") })
-                    if (res.optString("location").isNotBlank()) Kv("Location", res.optString("location"))
-                    Kv("Time", "%.0f ms".format(res.optDouble("elapsed_ms", 0.0)))
-                    val headers = res.optJSONObject("headers")
-                    if (headers != null && headers.length() > 0) {
-                        Text("Headers", color = NxMuted, fontSize = 12.sp)
+                    if (res.optString("location").isNotBlank()) Kv("Redirect →", res.optString("location"), copyable = true)
+                    if (res.optString("provider").isNotBlank()) Kv("Provider", res.optString("provider"))
+                    if (res.optString("asn_holder").isNotBlank()) {
+                        Kv("ASN", "${res.optString("asn")} · ${res.optString("asn_holder")}")
+                    }
+                }
+            }
+            val tls = res.optJSONObject("tls")
+            if (tls != null) {
+                item {
+                    FxCard {
+                        Text("TLS & SNI", fontWeight = FontWeight.Bold, color = NxGreen)
+                        Kv("SNI", tls.optString("sni"), copyable = true)
+                        Kv("Protocol", tls.optString("version").ifBlank { "—" })
+                        Kv("Cipher", tls.optString("cipher").ifBlank { "—" })
+                        Kv("Subject", tls.optString("subject").ifBlank { "—" })
+                        Kv("Issuer", tls.optString("issuer").ifBlank { "—" })
+                        val sans = tls.optJSONArray("sans")
+                        if (sans != null && sans.length() > 0) {
+                            Kv("SAN count", sans.length().toString())
+                            Text(
+                                (0 until minOf(sans.length(), 6)).joinToString(", ") { sans.optString(it) },
+                                color = NxMuted, fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
+            if (res.optString("cdn").isNotBlank() || res.optJSONArray("security_headers")?.length()?.let { it > 0 } == true) {
+                item {
+                    FxCard {
+                        Text("Fingerprint", fontWeight = FontWeight.Bold, color = NxGreen)
+                        if (res.optString("cdn").isNotBlank()) {
+                            Kv("CDN", "${res.optString("cdn")} (score ${res.optInt("cdn_score")})")
+                        }
+                        if (res.optString("origin").isNotBlank()) Kv("Origin", res.optString("origin"))
+                        val sec = res.optJSONArray("security_headers")
+                        if (sec != null && sec.length() > 0) {
+                            Kv(
+                                "Security headers",
+                                (0 until sec.length()).joinToString(", ") { sec.optString(it) },
+                            )
+                        }
+                    }
+                }
+            }
+            val headers = res.optJSONObject("headers")
+            if (headers != null && headers.length() > 0) {
+                item {
+                    FxCard {
+                        Text("Headers — tap a value to copy", fontWeight = FontWeight.Bold, color = NxGreen)
                         val keys = headers.keys()
                         while (keys.hasNext()) {
                             val k = keys.next()
-                            Kv(k, headers.optString(k))
+                            Kv(k, headers.optString(k), copyable = true)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Simple wrapping chip row used by the method picker. */
+@Composable
+private fun FlowChips(options: List<String>, selected: Set<String>, onPick: (Set<String>) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.chunked(5).forEach { rowOptions ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                rowOptions.forEach { opt ->
+                    FilterChip(
+                        selected = opt in selected,
+                        onClick = { onPick(setOf(opt)) },
+                        label = { Text(opt, fontSize = 11.sp) },
+                    )
                 }
             }
         }
@@ -1524,6 +1684,7 @@ private fun CdnNative() {
                     }
                 }
                 val bits = listOf(
+                    r.optString("role"),
                     r.optString("ip"),
                     r.optString("provider"),
                     r.optString("asn_holder"),
