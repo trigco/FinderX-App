@@ -93,6 +93,7 @@ private val FinderColors = darkColorScheme(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIntent(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -104,6 +105,25 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** Launcher shortcuts carry a "route" extra; the share sheet carries
+     *  text (an IP/domain picked in another app) straight into the Scanner. */
+    private fun handleIntent(intent: Intent?) {
+        if (intent == null) return
+        intent.getStringExtra("route")?.let { FinderSession.pendingRoute = it }
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let {
+                FinderSession.pendingText = it.trim()
+                FinderSession.pendingRoute = "scan"
+            }
+        }
+    }
 }
 
 private enum class Tab { Home, Tools, Console, Settings }
@@ -111,8 +131,23 @@ private enum class Tab { Home, Tools, Console, Settings }
 @Composable
 private fun FinderApp() {
     val context = LocalContext.current
-    var tab by remember { mutableStateOf(Tab.Home) }
-    var toolRoute by remember { mutableStateOf<ToolDef?>(null) }
+    val startRoute = remember { FinderSession.pendingRoute.also { FinderSession.pendingRoute = null } }
+    var tab by remember {
+        mutableStateOf(
+            when (startRoute) {
+                "console" -> Tab.Console
+                null -> Tab.Home
+                else -> Tab.Tools
+            }
+        )
+    }
+    var toolRoute by remember {
+        mutableStateOf(
+            startRoute?.takeIf { it != "console" }?.let { route ->
+                ALL_TOOLS.firstOrNull { it.id == route }
+            }
+        )
+    }
     val prefs = remember { context.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE) }
     var fontSize by remember { mutableFloatStateOf(prefs.getFloat("font_size_v2", 10.5f)) }
     remember {
@@ -163,20 +198,14 @@ private fun FinderApp() {
                 Tab.Home -> HomeScreen(
                     onOpenTools = { tab = Tab.Tools },
                     onOpenTool = { tool ->
-                        if (tool.id == "appsettings") {
-                            tab = Tab.Settings
-                        } else {
-                            toolRoute = tool
-                            tab = Tab.Tools
-                        }
+                        toolRoute = tool
+                        tab = Tab.Tools
                     },
                 )
                 Tab.Tools -> {
                     val route = toolRoute
                     if (route == null) {
-                        ToolsScreen(onOpen = { tool ->
-                            if (tool.id == "appsettings") tab = Tab.Settings else toolRoute = tool
-                        })
+                        ToolsScreen(onOpen = { tool -> toolRoute = tool })
                     } else {
                         BackHandler { toolRoute = null }
                         NativeToolScreen(
@@ -186,6 +215,7 @@ private fun FinderApp() {
                                 FinderSession.start(context)
                                 tab = Tab.Console
                             },
+                            onOpenTool = { toolRoute = it },
                         )
                     }
                 }
@@ -261,6 +291,14 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                         snap.dnsServers.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "Not visible",
                     )
                     if (snap.privateDns.isNotBlank()) NetRow("Private DNS", snap.privateDns)
+                    NetRow("Internet", if (snap.validated) "Validated" else "Not validated")
+                    if (snap.downKbps > 0 || snap.upKbps > 0) {
+                        NetRow(
+                            "Link speed",
+                            "↓ %.1f Mbps · ↑ %.1f Mbps".format(snap.downKbps / 1000.0, snap.upKbps / 1000.0),
+                        )
+                    }
+                    if (snap.metered) NetRow("Metered", "Yes — data charges may apply")
                     NetRow("Gateway", snap.gateways.firstOrNull() ?: "—")
                     NetRow("Interface", snap.iface.ifBlank { "—" })
                     NetRow(
