@@ -85,6 +85,22 @@ object NetworkBridge {
             // safe on OEM builds: the active network's list still stands.
         }
 
+        // Legacy per-interface DNS properties: on dual-SIM phones the
+        // second SIM's DNS servers often exist ONLY here (Android gives
+        // no Network object for the non-default SIM), which is how
+        // secondaries like 8.8.4.4 next to a local resolver got missed.
+        try {
+            val props = Class.forName("android.os.SystemProperties")
+            val get = props.getMethod("get", String::class.java)
+            for (i in 1..4) {
+                val value = (get.invoke(null, "net.dns$i") as? String)?.trim().orEmpty()
+                if (value.isNotEmpty() && value !in allDns) allDns.add(value)
+            }
+        } catch (e: Exception) {
+            // hidden-API reflection can fail on newer Android; the
+            // ConnectivityManager lists above still stand.
+        }
+
         val networkType = buildString {
             append(kind.ifBlank { "Unknown" })
             if (operator.isNotBlank()) append(" · ").append(operator)
