@@ -74,6 +74,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -276,6 +277,7 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -520,17 +522,18 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
                     .background(if (running) FinderGreen else FinderMuted)
             )
             Text(
-                if (running) "FinderX engine — running" else "FinderX engine — stopped",
+                if (running) "Engine running" else "Engine stopped",
                 color = if (running) FinderGreen else FinderMuted,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
+                softWrap = false,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.weight(1f))
             if (running) {
-                TextButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) { Text("Import") }
-                OutlinedButton(onClick = { FinderSession.stop() }) { Text("Stop") }
+                TextButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) { Text("Import", softWrap = false) }
+                OutlinedButton(onClick = { FinderSession.stop() }) { Text("Stop", softWrap = false) }
             }
-            TextButton(onClick = { console.clear() }) { Text("Clear") }
+            TextButton(onClick = { console.clear() }) { Text("Clear", softWrap = false) }
         }
 
         Box(
@@ -713,11 +716,18 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
 
         Card(
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, Color(0xFF26262F)),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Console font size — ${fontSize}sp")
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToolIcon(R.drawable.ic_nav_settings, size = 36)
+                    Column(Modifier.weight(1f)) {
+                        Text("Console display", fontWeight = FontWeight.Bold)
+                        Text("Font size — ${fontSize}sp", color = FinderMuted, fontSize = 12.sp)
+                    }
+                }
                 Slider(
                     value = fontSize,
                     onValueChange = onFontSize,
@@ -734,24 +744,33 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
 
         Card(
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, Color(0xFF26262F)),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Data — history, Provider DB, exports", fontWeight = FontWeight.Bold)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToolIcon(R.drawable.ic_tool_provider, size = 36)
+                    Column(Modifier.weight(1f)) {
+                        Text("Data", fontWeight = FontWeight.Bold)
+                        Text("History, Provider DB, exports", color = FinderMuted, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { refreshKey++ }) { Text("Refresh", softWrap = false) }
+                }
                 Text(
                     "All your data lives inside the app and survives engine updates — like Termux, where the database stays when the .py changes. To bring old Termux data: copy the finderx_data folder to Download in Termux first, then pick that folder here.",
                     color = FinderMuted,
                     fontSize = 13.sp,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { importDataLauncher.launch(null) }) {
-                        Text("Import old data")
-                    }
-                    OutlinedButton(onClick = { backupLauncher.launch(null) }) {
-                        Text("Back up data")
-                    }
-                    TextButton(onClick = { refreshKey++ }) { Text("Refresh") }
+                    OutlinedButton(
+                        onClick = { importDataLauncher.launch(null) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Import old data", softWrap = false) }
+                    OutlinedButton(
+                        onClick = { backupLauncher.launch(null) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Back up data", softWrap = false) }
                 }
                 if (exportFiles.isEmpty()) {
                     Text("No files yet", color = FinderMuted, fontSize = 13.sp)
@@ -760,20 +779,33 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF1B1B23))
                                 .clickable { shareFile(context, file) }
-                                .padding(vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
                                 file.name,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                "${file.length() / 1024} KB · share",
+                                "${file.length() / 1024} KB",
+                                color = FinderMuted,
+                                fontSize = 11.sp,
+                                softWrap = false,
+                            )
+                            Text(
+                                "Share",
                                 color = FinderGreen,
                                 fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                softWrap = false,
                             )
                         }
                     }
@@ -783,11 +815,18 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
 
         Card(
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, Color(0xFF26262F)),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("For long scans", fontWeight = FontWeight.Bold)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToolIcon(R.drawable.ic_tool_scan, size = 36)
+                    Column(Modifier.weight(1f)) {
+                        Text("For long scans", fontWeight = FontWeight.Bold)
+                        Text("Battery optimization", color = FinderMuted, fontSize = 12.sp)
+                    }
+                }
                 Text(
                     "Turn off battery optimization so Android cannot stop a scan halfway.",
                     color = FinderMuted,
