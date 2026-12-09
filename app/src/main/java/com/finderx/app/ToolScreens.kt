@@ -252,6 +252,12 @@ internal fun DnsTestNative() {
             item {
                 FxCard {
                     Text("Compare — ${compareRows.size} resolvers", fontWeight = FontWeight.Bold)
+                    if (compareRows.all { it.optString("error").isNotBlank() }) {
+                        Text(
+                            "Every resolver timed out on this network. This network appears to block outgoing DNS (UDP port 53) to outside resolvers — the queries never get an answer. The DoH tab runs over HTTPS and usually still works here; try comparing there.",
+                            color = NxAmber, fontSize = 12.sp,
+                        )
+                    }
                     if (compareIdentical) {
                         Text(
                             "Every resolver returned identical answers. That almost never happens naturally — your ISP is likely intercepting DNS queries and answering them itself (many ISPs only truly allow one resolver, e.g. Google). Treat these NOERRORs with care: they may not come from the resolver shown.",
@@ -311,6 +317,10 @@ internal fun DnsTestNative() {
                         }
                     } else {
                         Text("No answer records", color = NxMuted, fontSize = 13.sp)
+                        Text(
+                            "No reply came back — on UDP this usually means the network blocks outgoing DNS (port 53) to outside resolvers. Try the DoH tab, which runs over HTTPS.",
+                            color = NxAmber, fontSize = 12.sp,
+                        )
                     }
                 }
             }

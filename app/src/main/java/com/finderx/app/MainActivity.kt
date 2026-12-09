@@ -34,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -48,6 +49,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
@@ -252,6 +255,11 @@ private fun SplashScreen() {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val fade by animateFloatAsState(if (shown) 1f else 0f, tween(550), label = "splashFade")
+    val iconPulse by infinite.animateFloat(
+        initialValue = 0.95f, targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "iconPulse",
+    )
     Box(
         Modifier
             .fillMaxSize()
@@ -288,22 +296,33 @@ private fun SplashScreen() {
                     painterResource(R.drawable.ic_brand),
                     contentDescription = null,
                     tint = FinderGreen,
-                    modifier = Modifier.size(76.dp),
+                    modifier = Modifier
+                        .size(76.dp)
+                        .graphicsLayer { scaleX = iconPulse; scaleY = iconPulse },
                 )
             }
             Spacer(Modifier.height(22.dp))
-            Text(
-                "FinderX",
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                "NETWORK RECON",
-                color = FinderMuted,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 4.sp,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.graphicsLayer {
+                    alpha = fade
+                    translationY = (1f - fade) * 46f
+                },
+            ) {
+                Text(
+                    "FinderX",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFF2F2F2),
+                )
+                Text(
+                    "NETWORK RECON",
+                    color = FinderMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 4.sp,
+                )
+            }
             Spacer(Modifier.height(30.dp))
             LinearProgressIndicator(
                 color = FinderGreen,
@@ -632,28 +651,43 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                 }
                 val localIp = snap.localIps.firstOrNull { it.contains('.') }
                     ?: snap.localIps.firstOrNull() ?: "—"
+                fun fmtSpeed(kbps: Int) =
+                    if (kbps >= 1000) "${kbps / 1000} Mbps" else "$kbps Kbps"
                 val tiles = listOf(
                     "Local IP" to localIp,
                     "Gateway" to (snap.gateways.firstOrNull() ?: "—"),
-                    "DNS" to (snap.dnsServers.firstOrNull() ?: "Not visible"),
-                    "Link speed" to when {
-                        snap.downKbps > 0 -> "↓ " + (if (snap.downKbps >= 1000) "${snap.downKbps / 1000} Mbps" else "${snap.downKbps} Kbps")
-                        else -> "—"
+                    "DNS" to snap.dnsServers.takeIf { it.isNotEmpty() }
+                        ?.joinToString("\n") ?: "Not visible",
+                    "Link speed" to buildString {
+                        if (snap.downKbps > 0) append("↓ " + fmtSpeed(snap.downKbps))
+                        if (snap.upKbps > 0) {
+                            if (isNotEmpty()) append("\n")
+                            append("↑ " + fmtSpeed(snap.upKbps))
+                        }
+                        if (isEmpty()) append("—")
                     },
                 )
                 tiles.chunked(2).forEach { rowTiles ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         rowTiles.forEach { (label, value) ->
                             Box(
                                 Modifier
                                     .weight(1f)
+                                    .fillMaxHeight()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(NxSurfaceHi)
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                             ) {
                                 Column {
                                     Text(label.uppercase(), color = FinderMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                    Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(
+                                        value,
+                                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                        maxLines = if (label == "DNS") 4 else 2,
+                                    )
                                 }
                             }
                         }
@@ -661,10 +695,8 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                     }
                 }
                 val extras = buildList {
-                    if (snap.dnsServers.size > 1) add("DNS 2: ${snap.dnsServers[1]}")
                     if (snap.privateDns.isNotBlank()) add("Private DNS: ${snap.privateDns}")
                     if (snap.metered) add("Metered connection")
-                    if (snap.upKbps > 0) add("↑ " + if (snap.upKbps >= 1000) "${snap.upKbps / 1000} Mbps" else "${snap.upKbps} Kbps")
                 }
                 if (extras.isNotEmpty()) {
                     HorizontalDivider(color = NxBorder)
