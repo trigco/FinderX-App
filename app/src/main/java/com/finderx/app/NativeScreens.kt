@@ -7,6 +7,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import java.io.File
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,8 +47,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -566,7 +572,41 @@ internal fun formatEta(totalSec: Int): String = when {
     else -> "${totalSec}s"
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+
+/** Expressive-style wavy progress, drawn locally — the BOM's material3
+ *  keeps LinearWavyProgressIndicator internal, so the scan screen uses
+ *  this: a sine wave that fills to [progress] with a flowing phase. */
+@Composable
+internal fun WavyProgress(progress: Float, modifier: Modifier = Modifier) {
+    val infinite = rememberInfiniteTransition(label = "wavy")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing)),
+        label = "wavyPhase",
+    )
+    Canvas(modifier.height(12.dp)) {
+        val w = size.width
+        val midY = size.height / 2f
+        val amp = 2.4.dp.toPx()
+        val waveLen = 30.dp.toPx()
+        val stroke = 3.dp.toPx()
+        drawLine(NxSurfaceHi, Offset(0f, midY), Offset(w, midY), strokeWidth = stroke, cap = StrokeCap.Round)
+        val endX = w * progress.coerceIn(0f, 1f)
+        if (endX > 0f) {
+            val path = Path()
+            var x = 0f
+            path.moveTo(0f, midY + amp * kotlin.math.sin(phase))
+            while (x < endX) {
+                x = minOf(x + 2f, endX)
+                path.lineTo(x, midY + amp * kotlin.math.sin(phase + x / waveLen * (2 * Math.PI).toFloat()))
+            }
+            drawPath(path, NxGreen, style = Stroke(width = stroke, cap = StrokeCap.Round))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScanNative() {
     val api = rememberApi()
@@ -811,12 +851,7 @@ private fun ScanNative() {
                         animationSpec = tween(450),
                         label = "scanProgress",
                     )
-                    LinearWavyProgressIndicator(
-                        progress = { animatedProgress },
-                        color = NxGreen,
-                        trackColor = NxSurfaceHi,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    WavyProgress(progress = animatedProgress, modifier = Modifier.fillMaxWidth())
                     Text(
                         "$done / $total checks · $hitsCount hits · $errors errors · ${elapsed}s" +
                             (if (ratePerSec > 0) " · $ratePerSec/s" else "") +
