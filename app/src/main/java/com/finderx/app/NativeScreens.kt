@@ -198,7 +198,7 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
                         .edit()
                         .putString("tools_layout", if (gridLayout) "grid" else "list")
                         .apply()
-                }) { Text(if (gridLayout) "☰ List" else "⊞ Grid", color = NxGreen, fontWeight = FontWeight.Bold) }
+                }) { Text(if (gridLayout) "List view" else "Grid view", color = NxGreen, fontWeight = FontWeight.Bold) }
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -533,13 +533,13 @@ internal fun rememberApi(): (suspend (String, Array<out Any>) -> JSONObject) {
 
 internal val PROTOCOLS = listOf("http", "https", "ws", "wss", "udp", "ping", "dns", "doh", "dot")
 
-@Composable
 internal fun formatEta(totalSec: Int): String = when {
     totalSec >= 3600 -> "${totalSec / 3600}h ${(totalSec % 3600) / 60}m"
     totalSec >= 60 -> "${totalSec / 60}m ${totalSec % 60}s"
     else -> "${totalSec}s"
 }
 
+@Composable
 private fun ScanNative() {
     val api = rememberApi()
     val ctx = LocalContext.current
