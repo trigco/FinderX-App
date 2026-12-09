@@ -135,6 +135,42 @@ def _clean(obj):
 # DNS Resolver Pro (native)
 # --------------------------------------------------------------------------
 
+def inspect_resolver(target):
+    """Console parity: Resolver Pro -> 'Inspect custom resolver'.
+    One call on any IP or hostname: is a DNS server answering there?
+    Any DNS reply (even NXDOMAIN/REFUSED) means the resolver is live."""
+    try:
+        fx = _engine()
+        raw = (target or "").strip().strip("[] ")
+        if not raw:
+            return _j({"ok": False, "error": "enter an IP or hostname"})
+        import ipaddress as _ipmod
+        try:
+            addresses = [str(_ipmod.ip_address(raw))]
+        except ValueError:
+            v4, v6 = fx.resolve_all(fx.clean_host(raw))
+            addresses = list(dict.fromkeys(list(v4) + list(v6)))
+        if not addresses:
+            return _j({"ok": False, "error": "could not resolve that hostname"})
+        rows = []
+        for address in addresses[:6]:
+            res = fx._dns_udp_query(address, timeout=2.5)
+            active = "error" not in res
+            rows.append({
+                "ip": address,
+                "label": fx._dns_server_label(address),
+                "active": active,
+                "status": res.get("status", "") if active else "",
+                "ms": res.get("ms", 0),
+                "answered_by": res.get("answered_by", ""),
+                "intercepted": bool(res.get("intercepted")),
+                "error": "" if active else str(res.get("error", "no reply")),
+            })
+        return _j({"ok": True, "target": raw, "results": rows})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
 def engine_version():
     try:
         return _j({"ok": True, "version": _engine().__version__})

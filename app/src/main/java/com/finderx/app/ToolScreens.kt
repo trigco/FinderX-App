@@ -102,6 +102,10 @@ internal fun DnsTestNative() {
     var selUdp by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selDoh by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selDot by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var inspectTarget by remember { mutableStateOf("") }
+    var inspectBusy by remember { mutableStateOf(false) }
+    var inspectError by remember { mutableStateOf<String?>(null) }
+    var inspectRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
 
     LaunchedEffect(Unit) {
         val p = api("dns_presets", emptyArray())
@@ -131,6 +135,73 @@ internal fun DnsTestNative() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            FxCard {
+                Text("Inspect a resolver", color = NxText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Any IP or hostname — one tap tells you if a DNS server is answering there.",
+                    color = NxMuted, fontSize = 12.sp,
+                )
+                FxField(
+                    value = inspectTarget, onValueChange = { inspectTarget = it },
+                    label = "Resolver IP or hostname", singleLine = true,
+                    placeholder = "58.145.191.174",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = {
+                        inspectBusy = true; inspectError = null; inspectRows = emptyList()
+                        scope.launch {
+                            val res = api("inspect_resolver", arrayOf(inspectTarget))
+                            inspectBusy = false
+                            if (res.optBoolean("ok")) {
+                                val arr = res.optJSONArray("results")
+                                inspectRows = if (arr == null) emptyList() else (0 until arr.length()).map { arr.getJSONObject(it) }
+                            } else {
+                                inspectError = res.optString("error", "inspect failed")
+                            }
+                        }
+                    },
+                    enabled = !inspectBusy && inspectTarget.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("Inspect", fontWeight = FontWeight.Bold) }
+                BusyRow(inspectBusy)
+                ErrorCard(inspectError)
+                inspectRows.forEach { row ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column {
+                                Text(row.optString("ip"), color = NxText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+                                val lbl = row.optString("label")
+                                if (lbl.isNotBlank()) Text(lbl, color = NxMuted, fontSize = 11.sp)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                if (row.optBoolean("active")) {
+                                    Text("DNS ACTIVE", color = NxGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text("${row.optString("status")} · ${row.optDouble("ms").toInt()} ms", color = NxMuted, fontSize = 11.sp)
+                                } else {
+                                    Text("NO REPLY", color = NxRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text(row.optString("error"), color = NxMuted, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                        if (row.optBoolean("intercepted")) {
+                            Text(
+                                "Answered by ${row.optString("answered_by")} — ISP interception answered instead of this resolver.",
+                                color = NxAmber, fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+                if (inspectRows.isNotEmpty()) {
+                    Text(
+                        "Any DNS reply — even NXDOMAIN or REFUSED — means a live resolver is there. No reply means nothing answers on UDP 53.",
+                        color = NxMuted, fontSize = 11.sp,
+                    )
+                }
+            }
+        }
         item {
             FxCard {
                 FxField(
