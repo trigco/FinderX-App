@@ -569,6 +569,7 @@ private fun ScanNative() {
     var redirectSummary by remember { mutableStateOf("") }
     var checkpoint by remember { mutableStateOf<JSONObject?>(null) }
     var etaSec by remember { mutableStateOf(-1) }
+    var ratePerSec by remember { mutableStateOf(-1.0) }
 
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
@@ -589,6 +590,7 @@ private fun ScanNative() {
             } else ""
             elapsed = p.optDouble("elapsed", 0.0)
             etaSec = if (p.isNull("eta_seconds")) -1 else p.optInt("eta_seconds", -1)
+            ratePerSec = if (p.isNull("rate_per_sec")) -1.0 else p.optDouble("rate_per_sec", -1.0)
             val arr = p.optJSONArray("hits")
             if (arr != null) hits = (0 until arr.length()).map { arr.getJSONObject(it) }.reversed()
             if (!p.optBoolean("running")) {
@@ -763,6 +765,7 @@ private fun ScanNative() {
                     )
                     Text(
                         "$done / $total checks · $hitsCount hits · $errors errors · ${elapsed}s" +
+                            (if (ratePerSec > 0) " · $ratePerSec/s" else "") +
                             if (etaSec > 0) " · ~${formatEta(etaSec)} left" else "",
                         color = NxMuted, fontSize = 12.sp,
                     )

@@ -830,6 +830,20 @@ def scan_export(fmt):
         return _err(exc)
 
 
+def _scan_rate(scan):
+    """Live scan speed in checks per second (None while paused/settling)."""
+    try:
+        st = scan.stats
+        if st.done <= 0 or scan.pause_flag.is_set():
+            return None
+        elapsed = time.time() - scan.started
+        if elapsed < 2:
+            return None
+        return round(st.done / elapsed, 1)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _eta_seconds(scan):
     """Estimated seconds left in the running scan, from the live rate.
     None until the rate settles (or while paused — the clock stretches)."""
@@ -878,6 +892,7 @@ def scan_poll():
             "feed": feed,
             "elapsed": round(time.time() - scan.started, 1),
             "eta_seconds": _eta_seconds(scan),
+            "rate_per_sec": _scan_rate(scan),
             "hits": hits[-300:],
         })
     except Exception as exc:  # noqa: BLE001
