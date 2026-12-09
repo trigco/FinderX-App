@@ -1,12 +1,17 @@
+import java.io.File
+import java.util.Base64
+
 // Fonts ship as base64 text (the repo push path is text-only); decode
 // them into res/font at configuration time, before resource processing.
+// (Imports are required: in a .kts script `java` alone resolves to the
+// java plugin extension, not the java package.)
 val fxFontsDir = file("src/main/res/font")
 file("fonts-b64").listFiles()?.forEach { f ->
     if (f.name.endsWith(".ttf.b64")) {
-        val out = java.io.File(fxFontsDir, f.name.removeSuffix(".b64"))
+        val out = File(fxFontsDir, f.name.removeSuffix(".b64"))
         if (!out.exists()) {
             fxFontsDir.mkdirs()
-            out.writeBytes(java.util.Base64.getDecoder().decode(f.readText().replace("\n", "").trim()))
+            out.writeBytes(Base64.getDecoder().decode(f.readText().replace("\n", "").trim()))
         }
     }
 }

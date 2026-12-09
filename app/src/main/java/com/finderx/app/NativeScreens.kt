@@ -151,6 +151,47 @@ fun applyPalette(palette: FxPalette) {
     AppThemeState.palette = palette
 }
 
+/** Type system - one family (Manrope), strict roles. Headings are never
+ *  improvised per screen again: H1 screen titles, H2 page sections,
+ *  H3 card titles, Body running text, Value for data readouts, Label for
+ *  the small caps field labels, Caption for quiet notes. Weights are part
+ *  of the role: headings Bold/ExtraBold, values SemiBold, body Regular,
+ *  emphasis Medium - nothing else anywhere. */
+@Composable
+internal fun FxH1(text: String, modifier: Modifier = Modifier, color: Color = NxInk) {
+    Text(text, modifier, color = color, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)
+}
+
+@Composable
+internal fun FxH2(text: String, modifier: Modifier = Modifier, color: Color = NxInk) {
+    Text(text, modifier, color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+}
+
+@Composable
+internal fun FxCardTitle(text: String, modifier: Modifier = Modifier, color: Color = NxInk) {
+    Text(text, modifier, color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+internal fun FxBody(text: String, modifier: Modifier = Modifier, color: Color = NxInk) {
+    Text(text, modifier, color = color, fontSize = 14.sp, fontWeight = FontWeight.Normal, lineHeight = 20.sp)
+}
+
+@Composable
+internal fun FxValue(text: String, modifier: Modifier = Modifier, color: Color = NxInk) {
+    Text(text, modifier, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+internal fun FxCaption(text: String, modifier: Modifier = Modifier, color: Color = NxMuted) {
+    Text(text, modifier, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 17.sp)
+}
+
+@Composable
+internal fun FxLabel(text: String, modifier: Modifier = Modifier, color: Color = NxMuted) {
+    Text(text.uppercase(), modifier, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
+}
+
 val NxGreen: Color get() = AppThemeState.accent
 internal val NxInk: Color get() = AppThemeState.text
 internal val NxOnAccent: Color get() = AppThemeState.onAccent
@@ -352,7 +393,7 @@ fun NativeToolScreen(
         ) {
             TextButton(onClick = onBack) { Text("‹ Tools", color = NxGreen) }
             ToolIcon(tool.icon, size = 40)
-            Text(tool.title, fontWeight = FontWeight.Bold, fontSize = 21.sp)
+            FxH2(tool.title)
         }
         val openScanner = { onOpenTool(ALL_TOOLS.first { it.id == "scan" }) }
         when (tool.id) {

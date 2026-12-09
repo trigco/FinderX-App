@@ -137,7 +137,7 @@ internal fun DnsTestNative() {
     ) {
         item {
             FxCard {
-                Text("Inspect a resolver", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                FxCardTitle("Inspect a resolver")
                 Text(
                     "Any IP or hostname — one tap tells you if a DNS server is answering there.",
                     color = NxMuted, fontSize = 12.sp,
@@ -209,7 +209,7 @@ internal fun DnsTestNative() {
         }
         item {
             FxCard {
-                Text("Single lookup", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                FxCardTitle("Single lookup")
                 Text("One domain, one resolver — the fields below belong to this test only.", color = NxMuted, fontSize = 12.sp)
                 FxField(
                     value = name, onValueChange = { name = it },
@@ -269,7 +269,7 @@ internal fun DnsTestNative() {
         }
         item {
             FxCard {
-                Text("Compare resolvers", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                FxCardTitle("Compare resolvers")
                 Text("Each ticked provider is asked at its own address. One tick also fills the Single lookup resolver field; two or more ticks leave that field blank, so it never pretends to be the whole selection.", color = NxMuted, fontSize = 12.sp)
                 when (transport) {
                     "UDP" -> if (udpPresets.isNotEmpty()) {
@@ -352,7 +352,7 @@ internal fun DnsTestNative() {
         if (compareRows.isNotEmpty()) {
             item {
                 FxCard {
-                    Text("Compare — ${compareRows.size} resolvers", fontWeight = FontWeight.Bold)
+                    FxCardTitle("Compare — ${compareRows.size} resolvers")
                     if (compareRows.all { it.optString("error").isNotBlank() }) {
                         Text(
                             "Every resolver timed out on this network. This network appears to block outgoing DNS (UDP port 53) to outside resolvers — the queries never get an answer. The DoH tab runs over HTTPS and usually still works here; try comparing there.",

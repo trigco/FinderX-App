@@ -595,7 +595,7 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                 Text(
                     "FinderX",
                     style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
                     if (running) "Engine session live" else "Network recon, native",
@@ -756,7 +756,7 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
             }
         }
 
-        Text("Quick tools", fontWeight = FontWeight.Bold)
+        FxH2("Quick tools")
         val quickIds = listOf("scan", "dnstest", "cdn", "dosu", "providers", "history")
         val quickTools = quickIds.mapNotNull { id -> ALL_TOOLS.firstOrNull { it.id == id } }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
