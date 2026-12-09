@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -102,6 +103,7 @@ internal fun DnsTestNative() {
     var compareIdentical by remember { mutableStateOf(false) }
     var compareIntercepted by remember { mutableStateOf(0) }
     var compareInterceptor by remember { mutableStateOf("") }
+    var compareExpanded by remember { mutableStateOf(true) }
     var selUdp by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selDoh by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selDot by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -140,7 +142,10 @@ internal fun DnsTestNative() {
     ) {
         item {
             FxCard {
-                FxCardTitle("Inspect a resolver")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(painterResource(R.drawable.ic_search), contentDescription = null, tint = NxGreen, modifier = Modifier.size(21.dp))
+                    FxCardTitle("Inspect a resolver")
+                }
                 Text(
                     "Any IP or hostname — one tap tells you if a DNS server is answering there.",
                     color = NxMuted, fontSize = 12.sp,
@@ -174,7 +179,11 @@ internal fun DnsTestNative() {
                     enabled = !inspectBusy && inspectTarget.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(12.dp),
-                ) { Text("Inspect", fontWeight = FontWeight.Bold) }
+                ) {
+                    Icon(painterResource(R.drawable.ic_search), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Inspect", fontWeight = FontWeight.Bold)
+                }
                 BusyRow(inspectBusy)
                 ErrorCard(inspectError)
                 inspectRows.forEach { row ->
@@ -187,10 +196,16 @@ internal fun DnsTestNative() {
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 if (row.optBoolean("active")) {
-                                    Text("DNS ACTIVE", color = NxGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = NxGreen, modifier = Modifier.size(15.dp))
+                                        Text("DNS ACTIVE", color = NxGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    }
                                     Text("${row.optString("status")} · ${row.optDouble("ms").toInt()} ms", color = NxMuted, fontSize = 11.sp)
                                 } else {
-                                    Text("NO REPLY", color = NxRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = NxRed, modifier = Modifier.size(15.dp))
+                                        Text("NO REPLY", color = NxRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    }
                                     Text(row.optString("error"), color = NxMuted, fontSize = 11.sp)
                                 }
                             }
@@ -213,7 +228,10 @@ internal fun DnsTestNative() {
         }
         item {
             FxCard {
-                FxCardTitle("Single lookup")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(painterResource(R.drawable.ic_tool_dns), contentDescription = null, tint = NxGreen, modifier = Modifier.size(21.dp))
+                    FxCardTitle("Single lookup")
+                }
                 FxCaption("One domain, one resolver.")
                 FxField(
                     value = name, onValueChange = { name = it },
@@ -267,15 +285,81 @@ internal fun DnsTestNative() {
                     enabled = !busy && name.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(12.dp),
-                ) { Text("Run test", fontWeight = FontWeight.Bold) }
+                ) {
+                    Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Run test", fontWeight = FontWeight.Bold)
+                }
                 BusyRow(busy)
                 ErrorCard(error)
+                result?.let { res ->
+                    HorizontalDivider(color = NxBorder)
+                    Kv("Status", res.optString("status"))
+                    Kv("Resolver", res.optString("resolver"))
+                    if (res.optBoolean("intercepted")) {
+                        Text(
+                            "Answered by ${res.optString("answered_by")} — your ISP intercepted this query and answered it itself; the reply did not come from the resolver above.",
+                            color = NxAmber, fontSize = 12.sp,
+                        )
+                    }
+                    Kv("Time", "%.0f ms".format(res.optDouble("ms", 0.0)))
+                    val values = res.optJSONArray("values")
+                    if (values != null && values.length() > 0) {
+                        Text("Answers — tap to copy", color = NxMuted, fontSize = 12.sp)
+                        for (i in 0 until values.length()) {
+                            val v = values.optString(i)
+                            Text(
+                                v,
+                                fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                                modifier = Modifier.clickable {
+                                    clipboard.setText(AnnotatedString(v))
+                                    toastCopied(ctx)
+                                },
+                            )
+                        }
+                    } else {
+                        val st = res.optString("status")
+                        Text(
+                            when (st) {
+                                "NXDOMAIN" -> "The resolver answered NXDOMAIN — this name does not exist."
+                                "NOERROR" -> "The resolver answered, but this name has no $qtype records."
+                                "" -> "No answer records."
+                                else -> "The resolver answered $st, with no records."
+                            },
+                            color = NxMuted, fontSize = 13.sp,
+                        )
+                    }
+                }
             }
         }
         item {
             FxCard {
-                FxCardTitle("Compare resolvers")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(painterResource(R.drawable.ic_compare), contentDescription = null, tint = NxGreen, modifier = Modifier.size(21.dp))
+                    FxCardTitle("Compare resolvers")
+                }
                 FxCaption("Each ticked provider is asked at its own address. One tick fills the Single resolver field; more leave it blank.")
+                val selForTransport = when (transport) {
+                    "UDP" -> selUdp
+                    "DoH" -> selDoh
+                    else -> selDot
+                }
+                if (compareRows.isNotEmpty()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { compareExpanded = !compareExpanded },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FxCaption(if (compareExpanded) "Hide the resolver list" else "Resolver list hidden — ${selForTransport.size} selected")
+                        Icon(
+                            painterResource(if (compareExpanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down),
+                            contentDescription = null, tint = NxMuted, modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                if (compareExpanded || compareRows.isEmpty()) {
                 when (transport) {
                     "UDP" -> if (udpPresets.isNotEmpty()) {
                         Text("Public DNS — tick the ones Compare should ask", color = NxMuted, fontSize = 12.sp)
@@ -316,10 +400,6 @@ internal fun DnsTestNative() {
                         }
                     }
                 }
-                val selForTransport = when (transport) {
-                    "UDP" -> selUdp
-                    "DoH" -> selDoh
-                    else -> selDot
                 }
                 OutlinedButton(
                     onClick = {
@@ -335,6 +415,7 @@ internal fun DnsTestNative() {
                                 if (arr != null) {
                                     compareRows = (0 until arr.length()).map { arr.getJSONObject(it) }
                                 }
+                                compareExpanded = false
                                 compareIdentical = res.optBoolean("identical_answers")
                                 compareIntercepted = res.optInt("intercepted_count")
                                 compareInterceptor = res.optString("interceptor")
@@ -346,6 +427,8 @@ internal fun DnsTestNative() {
                     enabled = !compareBusy && name.isNotBlank(),
                     shape = RoundedCornerShape(50),
                 ) {
+                    Icon(painterResource(R.drawable.ic_compare), contentDescription = null, tint = NxGreen, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         if (selForTransport.size >= 2) "Compare selected (${selForTransport.size}) ${transport.uppercase()} resolvers"
                         else "Compare all ${transport.uppercase()} resolvers",
@@ -353,11 +436,8 @@ internal fun DnsTestNative() {
                     )
                 }
                 if (compareBusy) Text("Asking every resolver…", color = NxMuted, fontSize = 12.sp)
-            }
-        }
-        if (compareRows.isNotEmpty()) {
-            item {
-                FxCard {
+                if (compareRows.isNotEmpty()) {
+                    HorizontalDivider(color = NxBorder)
                     FxCardTitle("Compare — ${compareRows.size} resolvers")
                     if (compareRows.all { it.optString("error").isNotBlank() }) {
                         Text(
@@ -413,47 +493,7 @@ internal fun DnsTestNative() {
                 }
             }
         }
-        result?.let { res ->
-            item {
-                FxCard {
-                    Kv("Status", res.optString("status"))
-                    Kv("Resolver", res.optString("resolver"))
-                    if (res.optBoolean("intercepted")) {
-                        Text(
-                            "Answered by ${res.optString("answered_by")} — your ISP intercepted this query and answered it itself; the reply did not come from the resolver above.",
-                            color = NxAmber, fontSize = 12.sp,
-                        )
-                    }
-                    Kv("Time", "%.0f ms".format(res.optDouble("ms", 0.0)))
-                    val values = res.optJSONArray("values")
-                    if (values != null && values.length() > 0) {
-                        Text("Answers — tap to copy", color = NxMuted, fontSize = 12.sp)
-                        for (i in 0 until values.length()) {
-                            val v = values.optString(i)
-                            Text(
-                                v,
-                                fontFamily = FontFamily.Monospace, fontSize = 13.sp,
-                                modifier = Modifier.clickable {
-                                    clipboard.setText(AnnotatedString(v))
-                                    toastCopied(ctx)
-                                },
-                            )
-                        }
-                    } else {
-                        val st = res.optString("status")
-                        Text(
-                            when (st) {
-                                "NXDOMAIN" -> "The resolver answered NXDOMAIN — this name does not exist."
-                                "NOERROR" -> "The resolver answered, but this name has no $qtype records."
-                                "" -> "No answer records."
-                                else -> "The resolver answered $st, with no records."
-                            },
-                            color = NxMuted, fontSize = 13.sp,
-                        )
-                    }
-                }
-            }
-        }
+
     }
 }
 

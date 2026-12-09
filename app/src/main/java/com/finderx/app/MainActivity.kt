@@ -330,25 +330,48 @@ private fun SplashScreen() {
                 )
             }
             Spacer(Modifier.height(22.dp))
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.graphicsLayer {
-                    alpha = fade
-                    translationY = (1f - fade) * 46f
-                },
-            ) {
-                Text(
-                    "FinderX",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFF2F2F2),
-                )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Intro-style wordmark: each letter lands on its own beat -
+                // fade, rise and settle - instead of one block sliding up.
+                Row {
+                    "FinderX".forEachIndexed { index, ch ->
+                        var on by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) {
+                            delay(240L + index * 58L)
+                            on = true
+                        }
+                        val p by animateFloatAsState(
+                            if (on) 1f else 0f,
+                            tween(430, easing = FastOutSlowInEasing),
+                            label = "splashLetter$index",
+                        )
+                        Text(
+                            ch.toString(),
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFF2F2F2),
+                            modifier = Modifier.graphicsLayer {
+                                alpha = p
+                                translationY = (1f - p) * 34f
+                                scaleX = 0.82f + 0.18f * p
+                                scaleY = 0.82f + 0.18f * p
+                            },
+                        )
+                    }
+                }
+                var subOn by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    delay(700L)
+                    subOn = true
+                }
+                val subP by animateFloatAsState(if (subOn) 1f else 0f, tween(500), label = "splashSub")
                 Text(
                     "NETWORK RECON",
                     color = FinderMuted,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 4.sp,
+                    modifier = Modifier.alpha(subP),
                 )
             }
             Spacer(Modifier.height(30.dp))
@@ -413,7 +436,7 @@ private fun FinderApp() {
     if (pendingInfo != null && !updateDismissed) {
         AlertDialog(
             onDismissRequest = { updateDismissed = true },
-            title = { Text("Update available — build ${pendingInfo.code}") },
+            title = { FxCardTitle("Update available — build ${pendingInfo.code}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -424,12 +447,7 @@ private fun FinderApp() {
                         }
                     )
                     if (updatePct >= 0) {
-                        LinearProgressIndicator(
-                            progress = { updatePct / 100f },
-                            color = FinderGreen,
-                            trackColor = NxSurfaceHi,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        WavyProgress(updatePct / 100f, Modifier.fillMaxWidth())
                     }
                 }
             },
@@ -1129,17 +1147,12 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ToolIcon(R.drawable.ic_tool_sync, size = 36)
                     Column(Modifier.weight(1f)) {
-                        Text("App update", fontWeight = FontWeight.Bold)
+                        FxCardTitle("App update")
                         Text(updateState, color = FinderMuted, fontSize = 12.sp)
                     }
                 }
                 if (downloadPct >= 0) {
-                    LinearProgressIndicator(
-                        progress = { downloadPct / 100f },
-                        color = FinderGreen,
-                        trackColor = NxSurfaceHi,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    WavyProgress(downloadPct / 100f, Modifier.fillMaxWidth())
                     Text("Downloading build ${pendingUpdate?.code ?: ""}… $downloadPct%", color = FinderMuted, fontSize = 12.sp)
                 }
                 Button(
@@ -1181,15 +1194,14 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                 ) {
+                    Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         if (pendingUpdate == null) "Check for updates" else "Update to build ${pendingUpdate!!.code}",
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                Text(
-                    "Updates download from GitHub Releases and install over this app — your data and settings stay. The app also checks once a day on its own.",
-                    color = FinderMuted, fontSize = 12.sp,
-                )
+                FxCaption("From GitHub Releases — installs over this app, data and settings stay. The app also checks once a day on its own.")
             }
         }
 

@@ -54,6 +54,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -205,8 +206,8 @@ internal fun FxLabel(text: String, modifier: Modifier = Modifier, color: Color =
 internal fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier = composed {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
+        targetValue = if (pressed) 0.98f else 1f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f),
         label = "pressScale",
     )
     graphicsLayer { scaleX = scale; scaleY = scale }
@@ -1234,8 +1235,14 @@ internal fun FlowChips(
         options.forEach { opt ->
             val isSel = opt in selected
             val interaction = remember { MutableInteractionSource() }
-            val chipBg by animateColorAsState(if (isSel) NxGreen else NxSurfaceHi, label = "chipBg")
-            val chipBorder by animateColorAsState(if (isSel) NxGreen else NxBorder, label = "chipBorder")
+            val chipBg by animateColorAsState(
+                if (isSel) NxGreen else NxSurfaceHi,
+                animationSpec = tween(420, easing = FastOutSlowInEasing), label = "chipBg",
+            )
+            val chipBorder by animateColorAsState(
+                if (isSel) NxGreen else NxBorder.copy(alpha = 0.55f),
+                animationSpec = tween(420, easing = FastOutSlowInEasing), label = "chipBorder",
+            )
             Box(
                 Modifier
                     .clip(RoundedCornerShape(50))
