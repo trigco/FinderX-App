@@ -97,6 +97,8 @@ internal fun DnsTestNative() {
     var compareBusy by remember { mutableStateOf(false) }
     var compareRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var compareIdentical by remember { mutableStateOf(false) }
+    var compareIntercepted by remember { mutableStateOf(0) }
+    var compareInterceptor by remember { mutableStateOf("") }
     var selUdp by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selDoh by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selDot by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -217,7 +219,8 @@ internal fun DnsTestNative() {
                 }
                 OutlinedButton(
                     onClick = {
-                        compareBusy = true; compareRows = emptyList(); compareIdentical = false; error = null
+                        compareBusy = true; compareRows = emptyList(); compareIdentical = false
+                        compareIntercepted = 0; compareInterceptor = ""; error = null
                         scope.launch {
                             val only = selForTransport
                                 .map { it.removeSuffix(" 2") }
@@ -231,6 +234,8 @@ internal fun DnsTestNative() {
                                     compareRows = (0 until arr.length()).map { arr.getJSONObject(it) }
                                 }
                                 compareIdentical = res.optBoolean("identical_answers")
+                                compareIntercepted = res.optInt("intercepted_count")
+                                compareInterceptor = res.optString("interceptor")
                             } else {
                                 error = res.optString("error", "compare failed")
                             }
@@ -258,9 +263,14 @@ internal fun DnsTestNative() {
                             color = NxAmber, fontSize = 12.sp,
                         )
                     }
-                    if (compareIdentical) {
+                    if (compareIntercepted > 0) {
                         Text(
-                            "Every resolver returned identical answers. That almost never happens naturally — your ISP is likely intercepting DNS queries and answering them itself (many ISPs only truly allow one resolver, e.g. Google). Treat these NOERRORs with care: they may not come from the resolver shown.",
+                            "$compareIntercepted of ${compareRows.size} replies were actually answered by $compareInterceptor — not by the resolver named. Your ISP is intercepting DNS queries on this network and answering them itself, so those NOERRORs are the interceptor's answers, not the resolver's.",
+                            color = NxAmber, fontSize = 12.sp,
+                        )
+                    } else if (compareIdentical) {
+                        Text(
+                            "Every resolver returned identical answers. For CDN/anycast domains that can be genuine (the same IPs worldwide); if this domain is not CDN-fronted, it can also mean the ISP is answering for everyone.",
                             color = NxAmber, fontSize = 12.sp,
                         )
                     }
@@ -287,6 +297,12 @@ internal fun DnsTestNative() {
                                     },
                                 )
                             }
+                            if (row.optBoolean("intercepted")) {
+                                Text(
+                                    "Answered by ${row.optString("answered_by")} — ISP interception, not this resolver",
+                                    color = NxAmber, fontSize = 11.sp,
+                                )
+                            }
                             if (row.optString("error").isNotBlank()) {
                                 Text(row.optString("error"), color = NxRed, fontSize = 11.sp)
                             }
@@ -300,6 +316,12 @@ internal fun DnsTestNative() {
                 FxCard {
                     Kv("Status", res.optString("status"))
                     Kv("Resolver", res.optString("resolver"))
+                    if (res.optBoolean("intercepted")) {
+                        Text(
+                            "Answered by ${res.optString("answered_by")} — your ISP intercepted this query and answered it itself; the reply did not come from the resolver above.",
+                            color = NxAmber, fontSize = 12.sp,
+                        )
+                    }
                     Kv("Time", "%.0f ms".format(res.optDouble("ms", 0.0)))
                     val values = res.optJSONArray("values")
                     if (values != null && values.length() > 0) {

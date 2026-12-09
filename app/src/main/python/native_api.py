@@ -260,6 +260,8 @@ def dns_test_all(name, qtype="A", transport="udp", only=""):
                     "ms": res.get("ms", 0),
                     "values": (res.get("values") or [])[:4],
                     "error": res.get("error", ""),
+                    "answered_by": res.get("answered_by", ""),
+                    "intercepted": bool(res.get("intercepted")),
                 }
             except Exception as exc:  # noqa: BLE001
                 return {"provider": label, "resolver": "", "status": "",
@@ -267,16 +269,22 @@ def dns_test_all(name, qtype="A", transport="udp", only=""):
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             rows = list(pool.map(run_one, jobs))
-        # ISP-interception tell: if every resolver that answered returns
-        # the IDENTICAL answer set, the queries almost certainly never
-        # reached those resolvers — a middlebox (the ISP) answered all
-        # of them itself. Flag it so the UI can warn instead of showing
-        # fake NOERRORs at face value.
+        # Interception is now measured, not guessed: the engine's wire
+        # query records which IP actually answered (answered_by) and
+        # flags replies whose source is not the resolver asked. The old
+        # identical-answers heuristic is kept only as a weak extra hint
+        # (CDN anycast domains legitimately answer identically).
         answered = [tuple(sorted(r["values"])) for r in rows
                     if r["values"] and not r["error"]]
         identical = len(answered) >= 3 and len(set(answered)) == 1
+        intercepted_rows = [r for r in rows if r.get("intercepted")]
+        from collections import Counter
+        sources = Counter(r.get("answered_by", "") for r in intercepted_rows
+                          if r.get("answered_by"))
         return _j({"ok": True, "rows": rows, "total": len(rows),
-                   "identical_answers": identical})
+                   "identical_answers": identical,
+                   "intercepted_count": len(intercepted_rows),
+                   "interceptor": sources.most_common(1)[0][0] if sources else ""})
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
