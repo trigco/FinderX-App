@@ -121,6 +121,52 @@ internal fun DnsTestNative() {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                val presetNames: List<String>
+                val presetValues: Map<String, String>
+                when (transport) {
+                    "UDP" -> {
+                        presetValues = linkedMapOf(
+                            "Google" to "8.8.8.8", "Cloudflare" to "1.1.1.1",
+                            "Quad9" to "9.9.9.9", "OpenDNS" to "208.67.222.222",
+                            "AdGuard" to "94.140.14.14", "CleanBrowsing" to "185.228.168.9",
+                            "Control D" to "76.76.2.0", "NextDNS" to "45.90.28.0",
+                        )
+                        presetNames = presetValues.keys.toList()
+                        Text("Public DNS — one tap", color = NxMuted, fontSize = 12.sp)
+                        FlowChips(
+                            presetNames,
+                            presetNames.filter { presetValues[it] == resolverIp }.toSet(),
+                        ) { picked -> resolverIp = presetValues[picked.first()] ?: resolverIp }
+                    }
+                    "DoH" -> {
+                        presetValues = linkedMapOf(
+                            "Google" to "https://dns.google/dns-query",
+                            "Cloudflare" to "https://cloudflare-dns.com/dns-query",
+                            "Quad9" to "https://dns.quad9.net/dns-query",
+                            "AdGuard" to "https://dns.adguard-dns.com/dns-query",
+                            "OpenDNS" to "https://doh.opendns.com/dns-query",
+                        )
+                        presetNames = presetValues.keys.toList()
+                        Text("DoH providers — one tap", color = NxMuted, fontSize = 12.sp)
+                        FlowChips(
+                            presetNames,
+                            presetNames.filter { presetValues[it] == dohUrl }.toSet(),
+                        ) { picked -> dohUrl = presetValues[picked.first()] ?: dohUrl }
+                    }
+                    else -> {
+                        presetValues = linkedMapOf(
+                            "Google" to "dns.google", "Cloudflare" to "one.one.one.one",
+                            "Quad9" to "dns.quad9.net", "AdGuard" to "dns.adguard-dns.com",
+                            "OpenDNS" to "dns.opendns.com",
+                        )
+                        presetNames = presetValues.keys.toList()
+                        Text("DoT providers — one tap", color = NxMuted, fontSize = 12.sp)
+                        FlowChips(
+                            presetNames,
+                            presetNames.filter { presetValues[it] == dotHost }.toSet(),
+                        ) { picked -> dotHost = presetValues[picked.first()] ?: dotHost }
+                    }
+                }
                 Button(
                     onClick = {
                         busy = true; error = null; result = null
@@ -266,8 +312,12 @@ internal fun ResponseNative() {
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<JSONObject?>(null) }
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var compareMode by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf("Single") }
     var panels by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var deep by remember { mutableStateOf<JSONObject?>(null) }
+    var deepFilter by remember { mutableStateOf<String?>(null) }
+    var chainText by remember { mutableStateOf<String?>(null) }
+    var chainBusy by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier
@@ -283,10 +333,10 @@ internal fun ResponseNative() {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 FlowChips(
-                    listOf("Single", "Compare HTTP-HTTPS"),
-                    setOf(if (compareMode) "Compare HTTP-HTTPS" else "Single"),
-                ) { compareMode = it.first() != "Single" }
-                if (!compareMode) {
+                    listOf("Single", "Compare HTTP-HTTPS", "Deep scan"),
+                    setOf(mode),
+                ) { mode = it.first() }
+                if (mode == "Single") {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.Bottom,
@@ -312,18 +362,29 @@ internal fun ResponseNative() {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                } else {
+                } else if (mode == "Compare HTTP-HTTPS") {
                     Text(
                         "Probes http://host:80 and https://host:443 independently and puts the two panels side by side — status, server, TLS, timing.",
+                        color = NxMuted, fontSize = 12.sp,
+                    )
+                } else {
+                    Text(
+                        "Deep scan: fetches the page, then checks every resource it loads (scripts, styles, images — up to 60) and groups them by CDN, like the reference checker apps.",
                         color = NxMuted, fontSize = 12.sp,
                     )
                 }
                 Button(
                     onClick = {
                         busy = true; error = null; result = null; panels = emptyList()
+                        deep = null; deepFilter = null; chainText = null
                         job = scope.launch {
                             val clean = host.trim().substringAfter("://").substringBefore("/")
-                            if (compareMode) {
+                            if (mode == "Deep scan") {
+                                val res = api("response_deep", arrayOf(host.trim()))
+                                busy = false
+                                if (res.optBoolean("ok")) deep = res
+                                else error = res.optString("error", "deep scan failed")
+                            } else if (mode == "Compare HTTP-HTTPS") {
                                 val res = api("response_compare", arrayOf(clean))
                                 busy = false
                                 if (res.optBoolean("ok")) {
@@ -351,6 +412,61 @@ internal fun ResponseNative() {
                     job?.cancel(); busy = false
                 })
                 ErrorCard(error)
+            }
+        }
+        deep?.let { d ->
+            item {
+                FxCard {
+                    Text("Deep scan — ${d.optInt("total")} resources", fontWeight = FontWeight.Bold)
+                    Text(
+                        "${d.optString("page")} · ${(d.optDouble("elapsed_ms", 0.0) / 1000).toInt()}s · tap a CDN to filter",
+                        color = NxMuted, fontSize = 12.sp,
+                    )
+                    val counts = d.optJSONObject("cdn_counts")
+                    if (counts != null) {
+                        val names = mutableListOf<String>()
+                        val iter = counts.keys()
+                        while (iter.hasNext()) names.add(iter.next())
+                        FlowChips(
+                            names.sortedByDescending { counts.optInt(it) }
+                                .map { "$it (${counts.optInt(it)})" },
+                            setOfNotNull(deepFilter?.let { "$it (${counts.optInt(it)})" }),
+                        ) { picked ->
+                            val name = picked.first().substringBeforeLast(" (")
+                            deepFilter = if (deepFilter == name) null else name
+                        }
+                    }
+                }
+            }
+            val rows = d.optJSONArray("results")
+            if (rows != null) {
+                val all = (0 until rows.length()).map { rows.getJSONObject(it) }
+                val shown = all.filter { row ->
+                    val cdnName = row.optString("cdn").ifBlank { "Not detected" }
+                    deepFilter == null || deepFilter == cdnName
+                }
+                items(shown) { row ->
+                    FxCard {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CodeChip(row.optInt("code").toString())
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    row.optString("url"),
+                                    fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 2,
+                                )
+                                Text(
+                                    listOf(
+                                        row.optString("cdn").ifBlank { "CDN: not detected" },
+                                        row.optString("server"),
+                                        row.optString("error"),
+                                    ).filter { it.isNotBlank() }.joinToString(" · "),
+                                    color = NxMuted, fontSize = 11.sp,
+                                )
+                            }
+                            Text("${row.optInt("ms")} ms", color = NxMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
             }
         }
         panels.forEach { p ->
@@ -452,6 +568,33 @@ internal fun ResponseNative() {
                                 (0 until minOf(sans.length(), 6)).joinToString(", ") { sans.optString(it) },
                                 color = NxMuted, fontSize = 11.sp,
                             )
+                        }
+                    }
+                    if (res.optString("scheme") == "https") {
+                        TextButton(onClick = {
+                            if (chainText != null) {
+                                chainText = null
+                            } else if (!chainBusy) {
+                                chainBusy = true
+                                scope.launch {
+                                    chainText = withContext(Dispatchers.IO) {
+                                        com.finderx.app.net.TlsChain.fetch(
+                                            res.optString("host"),
+                                            res.optInt("port").takeIf { it > 0 } ?: 443,
+                                        )
+                                    }
+                                    chainBusy = false
+                                }
+                            }
+                        }) {
+                            Text(
+                                if (chainText != null) "Hide certificate chain" else "Full certificate chain",
+                                color = NxGreen, fontSize = 12.sp,
+                            )
+                        }
+                        if (chainBusy) Text("Loading chain…", color = NxMuted, fontSize = 12.sp)
+                        chainText?.let {
+                            Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                         }
                     }
                 }

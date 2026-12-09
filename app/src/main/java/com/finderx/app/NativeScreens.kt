@@ -77,37 +77,49 @@ import org.json.JSONObject
  *  The whole app reads its accent through these getters, so one tap in
  *  Settings recolors every screen live. */
 object AppThemeState {
-    var accent by mutableStateOf(Color(0xFF22C55E))
-    var accentSoft by mutableStateOf(Color(0xFF14301D))
-    var modeName by mutableStateOf("Emerald")
+    var palette by mutableStateOf(FX_PALETTES[0])
+    var dynamic by mutableStateOf(false)
+    var dynAccent by mutableStateOf(Color(0xFF2EEA8C))
+    var dynSoft by mutableStateOf(Color(0xFF10301E))
+    val accent: Color get() = if (dynamic) dynAccent else palette.accent
+    val accentSoft: Color get() = if (dynamic) dynSoft else palette.soft
+    val modeName: String get() = if (dynamic) "Dynamic" else palette.name
 }
 
-data class AccentPreset(val name: String, val accent: Color, val soft: Color)
-
-val ACCENT_PRESETS = listOf(
-    AccentPreset("Emerald", Color(0xFF22C55E), Color(0xFF14301D)),
-    AccentPreset("Cyan", Color(0xFF22D3EE), Color(0xFF0E2A33)),
-    AccentPreset("Blue", Color(0xFF58A6FF), Color(0xFF16283F)),
-    AccentPreset("Purple", Color(0xFFA78BFA), Color(0xFF271D45)),
-    AccentPreset("Pink", Color(0xFFF472B6), Color(0xFF3A1626)),
-    AccentPreset("Amber", Color(0xFFF5A623), Color(0xFF33230A)),
-    AccentPreset("Red", Color(0xFFF47067), Color(0xFF331512)),
+/** A full colour scheme — background, surfaces, borders, accent and text
+ * tones all change together, like the big apps' Look & feel galleries.
+ * Changing only the accent (the old presets) never changed the mood. */
+data class FxPalette(
+    val name: String,
+    val bg: Color, val surface: Color, val surfaceHi: Color, val border: Color,
+    val accent: Color, val soft: Color, val muted: Color,
 )
 
-fun applyAccent(preset: AccentPreset) {
-    AppThemeState.accent = preset.accent
-    AppThemeState.accentSoft = preset.soft
-    AppThemeState.modeName = preset.name
+val FX_PALETTES = listOf(
+    FxPalette("Emerald Night", Color(0xFF050807), Color(0xFF0C1210), Color(0xFF16211B), Color(0xFF223028), Color(0xFF2EEA8C), Color(0xFF10301E), Color(0xFF93A89B)),
+    FxPalette("Ocean Deep", Color(0xFF04090F), Color(0xFF0A141F), Color(0xFF11222F), Color(0xFF1D3242), Color(0xFF38BDF8), Color(0xFF0C2A3D), Color(0xFF8FA6B8)),
+    FxPalette("Lavender Dusk", Color(0xFF0A0714), Color(0xFF140F24), Color(0xFF1E1738), Color(0xFF2E2450), Color(0xFFB79CFF), Color(0xFF2A1E4D), Color(0xFFA79BC4)),
+    FxPalette("Amber Dusk", Color(0xFF100A04), Color(0xFF1C130A), Color(0xFF2A1D0F), Color(0xFF3D2C17), Color(0xFFF5B04C), Color(0xFF3A2708), Color(0xFFBFA98C)),
+    FxPalette("Rosewood", Color(0xFF100509), Color(0xFF1D0B12), Color(0xFF2B1220), Color(0xFF3E1C2E), Color(0xFFFB7185), Color(0xFF3D1220), Color(0xFFC09BA6)),
+    FxPalette("Teal Lagoon", Color(0xFF03100F), Color(0xFF08201E), Color(0xFF0E2E2B), Color(0xFF1B423E), Color(0xFF2DD4BF), Color(0xFF09332D), Color(0xFF8FB8B2)),
+    FxPalette("Crimson", Color(0xFF0F0507), Color(0xFF1B0A0E), Color(0xFF2A1218), Color(0xFF3E1E24), Color(0xFFF87171), Color(0xFF3A1215), Color(0xFFC09B9B)),
+    FxPalette("Slate Mono", Color(0xFF0A0B0D), Color(0xFF131518), Color(0xFF1D2024), Color(0xFF2C2F36), Color(0xFF9FB4C7), Color(0xFF1E2A33), Color(0xFF9BA3AF)),
+)
+
+fun applyPalette(palette: FxPalette) {
+    AppThemeState.dynamic = false
+    AppThemeState.palette = palette
 }
 
 val NxGreen: Color get() = AppThemeState.accent
-internal val NxSurface = Color(0xFF121218)
-internal val NxSurfaceHi = Color(0xFF1B1B23)
-internal val NxBorder = Color(0xFF26262F)
+internal val NxBg: Color get() = AppThemeState.palette.bg
+internal val NxSurface: Color get() = AppThemeState.palette.surface
+internal val NxSurfaceHi: Color get() = AppThemeState.palette.surfaceHi
+internal val NxBorder: Color get() = AppThemeState.palette.border
 val NxGreenSoft: Color get() = AppThemeState.accentSoft
 internal val NxAmber = Color(0xFFF5A623)
 internal val NxBlue = Color(0xFF58A6FF)
-internal val NxMuted = Color(0xFF9BA3AF)
+internal val NxMuted: Color get() = AppThemeState.palette.muted
 internal val NxRed = Color(0xFFF47067)
 
 // ------------------------------------------------------------------ tools
@@ -158,6 +170,13 @@ fun ToolIcon(icon: Int, size: Int = 42) {
 
 @Composable
 fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
+    val ctx = LocalContext.current
+    var gridLayout by remember {
+        mutableStateOf(
+            ctx.getSharedPreferences("finderx_ui", android.content.Context.MODE_PRIVATE)
+                .getString("tools_layout", "list") == "grid"
+        )
+    }
     LazyColumn(
         Modifier
             .fillMaxSize()
@@ -165,13 +184,50 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text("Tools", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text(
-                "Native screens call the same FinderX engine directly — no terminal.",
-                color = NxMuted, fontSize = 13.sp,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Tools", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Native screens call the same FinderX engine directly — no terminal.",
+                        color = NxMuted, fontSize = 13.sp,
+                    )
+                }
+                TextButton(onClick = {
+                    gridLayout = !gridLayout
+                    ctx.getSharedPreferences("finderx_ui", android.content.Context.MODE_PRIVATE)
+                        .edit()
+                        .putString("tools_layout", if (gridLayout) "grid" else "list")
+                        .apply()
+                }) { Text(if (gridLayout) "☰ List" else "⊞ Grid", color = NxGreen, fontWeight = FontWeight.Bold) }
+            }
             Spacer(Modifier.height(4.dp))
         }
+        if (gridLayout) {
+            items(ALL_TOOLS.chunked(2)) { rowTools ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    rowTools.forEach { tool ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = NxSurface),
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, NxBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onOpen(tool) },
+                        ) {
+                            Column(
+                                Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ToolIcon(tool.icon)
+                                Text(tool.title, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                                Text(tool.sub, color = NxMuted, fontSize = 11.sp, maxLines = 2)
+                            }
+                        }
+                    }
+                    if (rowTools.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        } else {
         items(ALL_TOOLS) { tool ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = NxSurface),
@@ -208,6 +264,7 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
                     }
                 }
             }
+        }
         }
     }
 }
@@ -499,6 +556,12 @@ private fun ScanNative() {
     var errors by remember { mutableStateOf(0) }
     var elapsed by remember { mutableStateOf(0.0) }
     var hits by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var paused by remember { mutableStateOf(false) }
+    var redirects by remember { mutableStateOf(0) }
+    var otherCount by remember { mutableStateOf(0) }
+    var feed by remember { mutableStateOf<List<String>>(emptyList()) }
+    var redirectSummary by remember { mutableStateOf("") }
+    var checkpoint by remember { mutableStateOf<JSONObject?>(null) }
 
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
@@ -506,6 +569,17 @@ private fun ScanNative() {
             val p = api("scan_poll", emptyArray())
             done = p.optInt("done"); total = p.optInt("total")
             hitsCount = p.optInt("hits_count"); errors = p.optInt("errors")
+            paused = p.optBoolean("paused")
+            redirects = p.optInt("redirects"); otherCount = p.optInt("other")
+            val feedArr = p.optJSONArray("feed")
+            if (feedArr != null) {
+                feed = (0 until feedArr.length()).map { feedArr.optString(it) }
+            }
+            val rt = p.optJSONObject("redirect_targets")
+            redirectSummary = if (rt != null && rt.length() > 0) {
+                val key = rt.keys().next()
+                "$key (${rt.optInt(key)}×)"
+            } else ""
             elapsed = p.optDouble("elapsed", 0.0)
             val arr = p.optJSONArray("hits")
             if (arr != null) hits = (0 until arr.length()).map { arr.getJSONObject(it) }.reversed()
@@ -521,6 +595,9 @@ private fun ScanNative() {
         if (p.optBoolean("running")) {
             total = p.optInt("total")
             running = true
+        } else {
+            val ck = api("scan_checkpoint", emptyArray())
+            if (ck.optBoolean("available")) checkpoint = ck
         }
     }
 
@@ -530,6 +607,35 @@ private fun ScanNative() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (!running && checkpoint?.optBoolean("available") == true) {
+            item {
+                FxCard {
+                    Text("Unfinished scan", fontWeight = FontWeight.Bold)
+                    Text(
+                        "${checkpoint?.optString("label")} — ${checkpoint?.optInt("done")} / " +
+                            "${checkpoint?.optInt("total")} checks done, ${checkpoint?.optInt("hits")} hits so far",
+                        color = NxMuted, fontSize = 12.sp,
+                    )
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val res = api("scan_resume", emptyArray())
+                                if (res.optBoolean("ok")) {
+                                    total = res.optInt("total")
+                                    checkpoint = null
+                                    running = true
+                                    com.finderx.app.python.FinderSession.startNativeScanWatch(ctx)
+                                } else {
+                                    error = res.optString("error", "could not resume")
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                        shape = RoundedCornerShape(12.dp),
+                    ) { Text("Resume scan", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
         item {
             FxCard {
                 FxField(
@@ -577,6 +683,12 @@ private fun ScanNative() {
                         shape = RoundedCornerShape(12.dp),
                     ) { Text("Start scan", fontWeight = FontWeight.Bold) }
                     if (running) {
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                if (paused) api("scan_unpause", emptyArray()) else api("scan_pause", emptyArray())
+                                paused = !paused
+                            }
+                        }) { Text(if (paused) "Resume" else "Pause") }
                         OutlinedButton(onClick = { scope.launch { api("scan_stop", emptyArray()) } }) {
                             Text("Stop")
                         }
@@ -650,6 +762,36 @@ private fun ScanNative() {
                             "Working — silent hosts only answer after a full timeout, so first results can take a while on dead ranges.",
                             color = NxMuted, fontSize = 11.sp,
                         )
+                    }
+                    if (paused) {
+                        Text("Paused — progress is saved; Resume continues where it stopped.", color = NxAmber, fontSize = 12.sp)
+                    }
+                    if (feed.isNotEmpty() || redirects > 0 || otherCount > 0) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "Hits $hitsCount",
+                                "Redirects $redirects",
+                                "Other $otherCount",
+                                "Errors $errors",
+                            ).forEach { label ->
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(NxSurfaceHi)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) { Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                            }
+                        }
+                        if (redirectSummary.isNotBlank()) {
+                            Text(
+                                "Most redirects → $redirectSummary. A wall of identical redirect targets usually means the ISP is intercepting.",
+                                color = NxMuted, fontSize = 11.sp,
+                            )
+                        }
+                        Text("Live responses — every check, not only hits", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        feed.take(15).forEach { line ->
+                            Text(line, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = NxMuted, maxLines = 1)
+                        }
                     }
                 }
             }

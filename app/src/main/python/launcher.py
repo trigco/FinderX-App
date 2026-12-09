@@ -62,7 +62,7 @@ class _Stdin:
         raise OSError("app console has no fileno")
 
 
-def start(bridge, script_path, bridge_json_path, columns):
+def start(bridge, script_path, bridge_json_path, columns, cert_hash=""):
     os.environ["FINDERX_NETWORK_BRIDGE"] = str(bridge_json_path)
     os.environ["COLUMNS"] = str(columns or 80)
     os.environ.setdefault("TERM", "xterm-256color")
@@ -71,7 +71,12 @@ def start(bridge, script_path, bridge_json_path, columns):
     sys.stderr = _Stdout(bridge)
     sys.stdin = _Stdin(bridge)
     try:
-        runpy.run_path(str(script_path), run_name="__main__")
+        if str(script_path).endswith(".enc"):
+            import engine_loader
+
+            engine_loader.run_main(str(script_path), cert_hash)
+        else:
+            runpy.run_path(str(script_path), run_name="__main__")
     except SystemExit:
         pass
     except BaseException:

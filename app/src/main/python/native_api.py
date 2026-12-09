@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 _fx = None
 _fx_lock = threading.Lock()
 _engine_path = None
+_cert_hash = ""
 
 
 def _j(obj):
@@ -30,10 +31,13 @@ def _err(exc):
     return _j({"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)})
 
 
-def init(engine_path):
-    """Called once by Kotlin with the absolute path of the bundled engine."""
-    global _engine_path
+def init(engine_path, cert_hash=""):
+    """Called once by Kotlin with the absolute path of the bundled engine
+    and the app's signing-certificate hash (the encrypted engine package
+    is bound to it — a re-signed copy cannot load the engine)."""
+    global _engine_path, _cert_hash
     _engine_path = engine_path
+    _cert_hash = cert_hash or ""
     try:
         fx = _engine()
         return _j({"ok": True, "version": getattr(fx, "__version__", "?")})
@@ -57,10 +61,14 @@ def _engine():
         os.environ.setdefault(
             "FINDERX_NETWORK_BRIDGE",
             os.path.join(os.path.dirname(os.path.abspath(path)), "network_bridge.json"))
-        spec = importlib.util.spec_from_file_location("finderx_engine", path)
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules["finderx_engine"] = mod
-        spec.loader.exec_module(mod)  # __name__ != "__main__": no menu starts
+        if path.endswith(".enc"):
+            import engine_loader
+            mod = engine_loader.load_module(path, _cert_hash)
+        else:
+            spec = importlib.util.spec_from_file_location("finderx_engine", path)
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["finderx_engine"] = mod
+            spec.loader.exec_module(mod)  # __name__ != "__main__": no menu starts
         _fx = mod
         _install_dns_fallback(mod)
         return _fx
@@ -296,6 +304,89 @@ def response_check(host, scheme="https", port=0, proxy="", method=""):
         return _err(exc)
 
 
+def response_deep(url):
+    """Deep response scan: fetch the page, collect every resource URL it
+    references (scripts, styles, images, links), probe each one and group
+    the results by detected CDN — the level of the reference checker apps.
+    Capped at 60 URLs so a heavy page stays a quick scan."""
+    try:
+        import re as _re
+        from urllib.parse import urljoin, urlparse
+        fx = _engine()
+        raw = (url or "").strip()
+        if not raw:
+            return _j({"ok": False, "error": "empty URL"})
+        if "://" not in raw:
+            raw = "https://" + raw
+        session = fx.new_session()
+        started = time.time()
+        resp = session.get(raw, timeout=12, allow_redirects=True,
+                           headers={"Accept": "text/html,*/*"})
+        page_url = resp.url or raw
+        try:
+            html = resp.text[:600_000]
+        except Exception:  # noqa: BLE001
+            html = ""
+        found = [page_url]
+        seen = {page_url}
+        pattern = r"""(?:src|href)\s*=\s*["']([^"'#]+)["']"""
+        for m in _re.finditer(pattern, html):
+            full = urljoin(page_url, m.group(1).strip())
+            if full.startswith(("http://", "https://")) and full not in seen:
+                seen.add(full)
+                found.append(full)
+            if len(found) >= 60:
+                break
+        ip_cache = {}
+
+        def probe(one):
+            t0 = time.time()
+            row = {"url": one, "code": 0, "cdn": "", "server": "",
+                   "ms": 0, "error": ""}
+            try:
+                r = session.get(one, timeout=8, allow_redirects=False,
+                                stream=True, headers={"Accept": "*/*"})
+                row["code"] = r.status_code
+                headers = {str(k): str(v) for k, v in r.headers.items()}
+                row["server"] = headers.get("Server", "")
+                host = urlparse(one).hostname or ""
+                ip = ip_cache.get(host)
+                if ip is None:
+                    ip = host if fx.is_ip(host) else fx.resolve_v4(host)
+                    ip_cache[host] = ip
+                try:
+                    info = fx.detect_cdn(headers, ip)
+                    if isinstance(info, dict):
+                        name = info.get("cdn") or ""
+                        if "bigip" in name.lower():
+                            if not row["server"]:
+                                row["server"] = name
+                            name = ""
+                        row["cdn"] = name
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
+                    r.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            except Exception as exc:  # noqa: BLE001
+                row["error"] = str(exc)[:80]
+            row["ms"] = int((time.time() - t0) * 1000)
+            return row
+
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            rows = list(pool.map(probe, found))
+        counts = {}
+        for row in rows:
+            key = row["cdn"] or "Not detected"
+            counts[key] = counts.get(key, 0) + 1
+        return _j({"ok": True, "page": page_url, "total": len(rows),
+                   "elapsed_ms": int((time.time() - started) * 1000),
+                   "results": rows, "cdn_counts": counts})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
 def whois(query):
     try:
         fx = _engine()
@@ -403,6 +494,8 @@ class _NativeScan:
                                   endpoints_per_target=len(endpoints),
                                   resume_skip=self.skip_first)
         self.sessions = fx.ThreadLocalSessions(pool=1)
+        self.pause_flag = threading.Event()
+        self.resume_spec = None
         self.executor = None
         self.started = time.time()
         self.finished = False
@@ -417,6 +510,8 @@ class _NativeScan:
             items = items[self.skip_first:]
 
         def work(item):
+            while self.pause_flag.is_set() and not self.stop_flag.is_set():
+                time.sleep(0.2)
             if self.stop_flag.is_set():
                 return
             try:
@@ -439,12 +534,15 @@ class _NativeScan:
                 done_now, pending = wait(pending, timeout=idle_cap,
                                          return_when=FIRST_COMPLETED)
                 if not done_now:
+                    if self.pause_flag.is_set():
+                        continue  # paused: no progress is expected
                     self.stop_flag.set()
                     break
         finally:
             self.executor.shutdown(wait=False)
             self.sessions.close()
             self.finished = True
+            _save_checkpoint(self)
             try:
                 fx.add_history("Network Scanner", self.label,
                                "%d hits / %d checks" % (self.stats.hits, self.stats.total))
@@ -456,7 +554,8 @@ def _endpoints_for(protocols):
     return [_ENDPOINTS[p] for p in (protocols or ["http", "https"]) if p in _ENDPOINTS]
 
 
-def _begin_scan(fx, target_set, endpoints, threads, label, skip_first=0):
+def _begin_scan(fx, target_set, endpoints, threads, label, skip_first=0,
+                resume_spec=None):
     global _scan
     with _scan_lock:
         if _scan is not None and not _scan.finished:
@@ -464,11 +563,12 @@ def _begin_scan(fx, target_set, endpoints, threads, label, skip_first=0):
         with fx._HITS_LOCK:
             fx._HITS = []
         _scan = _NativeScan(fx, target_set, endpoints, threads, label, skip_first)
+        _scan.resume_spec = resume_spec
         threading.Thread(target=_scan.run, daemon=True).start()
         return _scan, None
 
 
-def scan_start(params_json):
+def scan_start(params_json, _skip=0, _spec=None):
     try:
         fx = _engine()
         params = json.loads(params_json)
@@ -482,7 +582,11 @@ def scan_start(params_json):
             return _j({"ok": False, "error": "no valid targets",
                        "parse_errors": parse_errors})
         label = text.strip().split("\n")[0][:60]
-        scan, err = _begin_scan(fx, target_set, endpoints, threads, label)
+        spec = _spec or {"kind": "targets", "text": text,
+                         "protocols": params.get("protocols"),
+                         "threads": threads}
+        scan, err = _begin_scan(fx, target_set, endpoints, threads, label,
+                                skip_first=int(_skip or 0), resume_spec=spec)
         if err:
             return _j({"ok": False, "error": err})
         return _j({"ok": True, "total": scan.stats.total,
@@ -491,7 +595,7 @@ def scan_start(params_json):
         return _err(exc)
 
 
-def scan_start_file(path, protocols_json, threads):
+def scan_start_file(path, protocols_json, threads, _skip=0, _spec=None):
     """Import & Scan: parse targets out of a file with the engine's smart
     parser (TXT/JSON/CSV/XLSX...), then scan them like typed targets."""
     try:
@@ -505,8 +609,12 @@ def scan_start_file(path, protocols_json, threads):
             return _j({"ok": False, "error": "no targets found in file",
                        "unmatched": unmatched_n})
         label = os.path.basename(path)[:60]
+        spec = _spec or {"kind": "file", "path": path,
+                         "protocols": json.loads(protocols_json),
+                         "threads": int(threads)}
         scan, err = _begin_scan(fx, target_set, endpoints,
-                                max(1, min(300, int(threads))), label)
+                                max(1, min(300, int(threads))), label,
+                                skip_first=int(_skip or 0), resume_spec=spec)
         if err:
             return _j({"ok": False, "error": err})
         return _j({"ok": True, "total": scan.stats.total,
@@ -515,7 +623,7 @@ def scan_start_file(path, protocols_json, threads):
         return _err(exc)
 
 
-def scan_start_files(paths_json, protocols_json, threads):
+def scan_start_files(paths_json, protocols_json, threads, _skip=0, _spec=None):
     """Import & Scan with several files at once: parse each with the
     engine's smart parser and merge all targets into one scan."""
     try:
@@ -538,8 +646,12 @@ def scan_start_files(paths_json, protocols_json, threads):
                        "unmatched": total_unmatched})
         merged = fx.TargetSet(segs)
         label = "%d file(s) import" % used
+        spec = _spec or {"kind": "files", "paths": paths,
+                         "protocols": json.loads(protocols_json),
+                         "threads": int(threads)}
         scan, err = _begin_scan(fx, merged, endpoints,
-                                max(1, min(300, int(threads))), label)
+                                max(1, min(300, int(threads))), label,
+                                skip_first=int(_skip or 0), resume_spec=spec)
         if err:
             return _j({"ok": False, "error": err})
         return _j({"ok": True, "total": scan.stats.total,
@@ -549,7 +661,7 @@ def scan_start_files(paths_json, protocols_json, threads):
         return _err(exc)
 
 
-def scan_start_providers(keys_json, protocols_json, threads):
+def scan_start_providers(keys_json, protocols_json, threads, _skip=0, _spec=None):
     """Scan provider CIDR ranges: built-in provider keys, or 'ext:<slug>'
     for providers synced into the external DB."""
     try:
@@ -576,11 +688,124 @@ def scan_start_providers(keys_json, protocols_json, threads):
         if merged.count == 0:
             return _j({"ok": False, "error": "provider ranges are empty"})
         label = "Providers: " + ", ".join(keys)[:55]
+        spec = _spec or {"kind": "providers", "keys": keys,
+                         "protocols": json.loads(protocols_json),
+                         "threads": int(threads)}
         scan, err = _begin_scan(fx, merged, endpoints,
-                                max(1, min(300, int(threads))), label)
+                                max(1, min(300, int(threads))), label,
+                                skip_first=int(_skip or 0), resume_spec=spec)
         if err:
             return _j({"ok": False, "error": err})
         return _j({"ok": True, "total": scan.stats.total, "targets": merged.count})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+# --------------------------------------------------------------------------
+# Pause / resume. The engine already tracks exactly how many checks are
+# done; the app persists that as a checkpoint file next to the engine, so
+# an interrupted scan (stopped, paused forever, app closed) can resume
+# where it left off instead of starting over.
+# --------------------------------------------------------------------------
+
+def _checkpoint_file():
+    base = os.path.dirname(os.path.abspath(_engine_path)) if _engine_path else "."
+    return os.path.join(base, "app_scan_checkpoint.json")
+
+
+def _save_checkpoint(scan):
+    try:
+        if not scan.resume_spec:
+            return
+        done = scan.skip_first + scan.stats.done
+        payload = {
+            "spec": scan.resume_spec,
+            "label": scan.label,
+            "done": done,
+            "total": scan.stats.total,
+            "hits": scan.stats.hits,
+            "ts": int(time.time()),
+        }
+        tmp = _checkpoint_file() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh)
+        os.replace(tmp, _checkpoint_file())
+    except Exception:  # noqa: BLE001 - a failed checkpoint never fails a scan
+        pass
+
+
+def scan_checkpoint():
+    """Returns the resumable checkpoint, if one exists and is incomplete."""
+    try:
+        path = _checkpoint_file()
+        if not os.path.exists(path):
+            return _j({"ok": True, "available": False})
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if _scan is not None and not _scan.finished:
+            return _j({"ok": True, "available": False})
+        done, total = int(data.get("done", 0)), int(data.get("total", 0))
+        return _j({"ok": True, "available": 0 < done < total,
+                   "done": done, "total": total,
+                   "label": data.get("label", "scan"),
+                   "hits": data.get("hits", 0)})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def scan_pause():
+    try:
+        if _scan is not None and not _scan.finished:
+            _scan.pause_flag.set()
+            _save_checkpoint(_scan)
+        return _j({"ok": True, "paused": True})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def scan_unpause():
+    try:
+        if _scan is not None:
+            _scan.pause_flag.clear()
+        return _j({"ok": True, "paused": False})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def scan_resume():
+    """Resume the saved checkpoint: same targets/protocols, skipping the
+    checks already done, with the earlier hits merged back into results."""
+    try:
+        fx = _engine()
+        with open(_checkpoint_file(), encoding="utf-8") as fh:
+            data = json.load(fh)
+        spec = data["spec"]
+        skip = int(data.get("done", 0))
+        with fx._HITS_LOCK:
+            saved_hits = list(fx._HITS)
+        kind = spec.get("kind")
+        if kind == "targets":
+            result = scan_start(json.dumps({
+                "targets": spec["text"], "protocols": spec["protocols"],
+                "threads": spec["threads"]}), _skip=skip, _spec=spec)
+        elif kind == "file":
+            result = scan_start_file(spec["path"], json.dumps(spec["protocols"]),
+                                     spec["threads"], _skip=skip, _spec=spec)
+        elif kind == "files":
+            result = scan_start_files(json.dumps(spec["paths"]),
+                                      json.dumps(spec["protocols"]),
+                                      spec["threads"], _skip=skip, _spec=spec)
+        elif kind == "providers":
+            result = scan_start_providers(json.dumps(spec["keys"]),
+                                          json.dumps(spec["protocols"]),
+                                          spec["threads"], _skip=skip, _spec=spec)
+        else:
+            return _j({"ok": False, "error": "unknown checkpoint kind"})
+        parsed = json.loads(result)
+        if parsed.get("ok") and saved_hits:
+            with fx._HITS_LOCK:
+                fx._HITS[:] = saved_hits + list(fx._HITS)
+        return result
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
@@ -614,13 +839,23 @@ def scan_poll():
         with fx._HITS_LOCK:
             hits = list(fx._HITS)
         st = scan.stats
+        import re as _re
+        feed = []
+        for line in list(st.feed)[:40]:
+            text = _re.sub(r"\x1b\[[0-9;]*m", "", str(line)).strip()
+            if text:
+                feed.append(text)
         return _j({
             "ok": True,
             "running": not scan.finished,
+            "paused": bool(scan.pause_flag.is_set()) and not scan.finished,
             "stopping": scan.stop_flag.is_set() and not scan.finished,
             "done": scan.skip_first + st.done, "total": st.total,
             "hits_count": st.hits, "errors": st.errors,
+            "redirects": st.redirects, "other": st.other,
             "by_code": dict(st.by_code),
+            "redirect_targets": dict(st.redirect_targets.most_common(5)),
+            "feed": feed,
             "elapsed": round(time.time() - scan.started, 1),
             "hits": hits[-300:],
         })

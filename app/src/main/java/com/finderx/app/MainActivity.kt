@@ -22,8 +22,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,34 +95,47 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val FinderGreen: Color get() = AppThemeState.accent
-private val FinderSurface = Color(0xFF121218)
-private val FinderMuted = Color(0xFF9BA3AF)
+private val FinderSurface: Color get() = NxSurface
+private val FinderMuted: Color get() = NxMuted
 
-/** Loads the saved accent (preset or Material You dynamic) once. */
+/** Loads the saved theme (full palette or Material You dynamic) once.
+ * Fresh installs on Android 12+ start in Dynamic — the wallpaper colours
+ * are the point of Material You, so they are on unless turned off. */
 private fun loadAccent(context: Context) {
     val prefs = context.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE)
+    val hasMode = prefs.contains("accent_mode")
     val mode = prefs.getString("accent_mode", "preset") ?: "preset"
-    if (mode == "dynamic" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val wantDynamic = mode == "dynamic" ||
+        (!hasMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+    if (wantDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val dyn = androidx.compose.material3.dynamicDarkColorScheme(context)
-        AppThemeState.accent = dyn.primary
-        AppThemeState.accentSoft = dyn.secondaryContainer
-        AppThemeState.modeName = "Dynamic"
+        AppThemeState.dynamic = true
+        AppThemeState.dynAccent = dyn.primary
+        AppThemeState.dynSoft = dyn.secondaryContainer
         return
     }
-    val name = prefs.getString("accent_name", "Emerald") ?: "Emerald"
-    applyAccent(ACCENT_PRESETS.firstOrNull { it.name == name } ?: ACCENT_PRESETS[0])
+    AppThemeState.dynamic = false
+    val legacy = mapOf(
+        "Emerald" to "Emerald Night", "Cyan" to "Teal Lagoon",
+        "Blue" to "Ocean Deep", "Purple" to "Lavender Dusk",
+        "Pink" to "Rosewood", "Amber" to "Amber Dusk", "Red" to "Crimson",
+    )
+    val saved = prefs.getString("palette_name", null)
+        ?: legacy[prefs.getString("accent_name", "Emerald")]
+        ?: "Emerald Night"
+    applyPalette(FX_PALETTES.firstOrNull { it.name == saved } ?: FX_PALETTES[0])
 }
 
 private fun finderColors(): androidx.compose.material3.ColorScheme = darkColorScheme(
     primary = AppThemeState.accent,
-    background = Color.Black,
-    surface = Color(0xFF121218),
-    surfaceVariant = Color(0xFF1B1B23),
+    background = NxBg,
+    surface = NxSurface,
+    surfaceVariant = NxSurfaceHi,
     secondaryContainer = AppThemeState.accentSoft,
     onSecondaryContainer = AppThemeState.accent,
     tertiary = Color(0xFFF5A623),
     error = Color(0xFFF47067),
-    outlineVariant = Color(0xFF26262F),
+    outlineVariant = NxBorder,
     onBackground = Color(0xFFE6E6E6),
     onSurface = Color(0xFFE6E6E6),
 )
@@ -135,9 +150,14 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         loadAccent(this)
+        val official = com.finderx.app.python.SigningInfo.isOfficial(this)
         setContent {
             MaterialTheme(colorScheme = finderColors()) {
-                FinderApp()
+                if (official) {
+                    FinderApp()
+                } else {
+                    TamperedScreen()
+                }
             }
         }
     }
@@ -165,6 +185,30 @@ class MainActivity : ComponentActivity() {
 private enum class Tab { Home, Tools, Console, Settings }
 
 @Composable
+/** Shown when the APK was re-signed with a foreign key (a modified copy):
+ * the engine package is bound to the original signature and will not
+ * load, so the app stops here with an honest explanation. */
+@Composable
+private fun TamperedScreen() {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(NxBg)
+            .padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("This copy of FinderX is not official", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "The app's signature does not match the original release, so the " +
+                "protected engine cannot start. Please install FinderX from " +
+                "the original source.",
+            color = FinderMuted, fontSize = 14.sp,
+        )
+    }
+}
+
 private fun FinderApp() {
     val context = LocalContext.current
     val startRoute = remember { FinderSession.pendingRoute.also { FinderSession.pendingRoute = null } }
@@ -250,7 +294,7 @@ private fun FinderApp() {
     }
 
     Scaffold(
-        containerColor = Color.Black,
+        containerColor = NxBg,
         bottomBar = {
             NavigationBar(containerColor = FinderSurface) {
                 NavigationBarItem(
@@ -401,46 +445,107 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
         Card(
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Color(0xFF26262F)),
+            border = BorderStroke(1.dp, NxBorder),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Connected Network", fontWeight = FontWeight.Bold, color = FinderGreen)
-                if (snap.networkType.isBlank() && snap.dnsServers.isEmpty()) {
-                    Text("No active network", color = FinderMuted)
-                } else {
-                    NetRow("Network", snap.networkType.ifBlank { "—" })
-                    NetRow(
-                        "DNS",
-                        snap.dnsServers.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "Not visible",
-                    )
-                    if (snap.privateDns.isNotBlank()) NetRow("Private DNS", snap.privateDns)
-                    NetRow("Internet", if (snap.validated) "Validated" else "Not validated")
-                    if (snap.metered) NetRow("Metered", "Yes — data charges may apply")
-                    NetRow("Gateway", snap.gateways.firstOrNull() ?: "—")
-                    NetRow("Interface", snap.iface.ifBlank { "—" })
-                    NetRow(
-                        "Local IP",
-                        snap.localIps.firstOrNull { it.contains('.') } ?: snap.localIps.firstOrNull() ?: "—",
-                    )
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(
+                        Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(AppThemeState.accentSoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(
+                                if (snap.networkType.contains("Wi-Fi", ignoreCase = true) ||
+                                    snap.networkType.contains("WiFi", ignoreCase = true)
+                                ) R.drawable.ic_tool_dns else R.drawable.ic_stat_finderx
+                            ),
+                            contentDescription = null,
+                            tint = FinderGreen,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            snap.networkType.ifBlank { "No active network" },
+                            fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                        )
+                        Text(
+                            listOfNotNull(
+                                snap.operator.takeIf { it.isNotBlank() },
+                                snap.iface.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ").ifBlank { "Read directly from Android" },
+                            color = FinderMuted, fontSize = 12.sp,
+                        )
+                    }
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (snap.validated) AppThemeState.accentSoft else NxSurfaceHi
+                        ),
+                        shape = RoundedCornerShape(50),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(7.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (snap.validated) FinderGreen else NxAmber),
+                            )
+                            Text(
+                                if (snap.validated) "Online" else "Not validated",
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                color = if (snap.validated) FinderGreen else NxAmber,
+                            )
+                        }
+                    }
                 }
-                Text(
-                    "Read directly from Android — no guessing",
-                    color = FinderMuted,
-                    fontSize = 12.sp,
+                val localIp = snap.localIps.firstOrNull { it.contains('.') }
+                    ?: snap.localIps.firstOrNull() ?: "—"
+                val tiles = listOf(
+                    "Local IP" to localIp,
+                    "Gateway" to (snap.gateways.firstOrNull() ?: "—"),
+                    "DNS" to (snap.dnsServers.firstOrNull() ?: "Not visible"),
+                    "Link speed" to when {
+                        snap.downKbps > 0 -> "↓ " + (if (snap.downKbps >= 1000) "${snap.downKbps / 1000} Mbps" else "${snap.downKbps} Kbps")
+                        else -> "—"
+                    },
                 )
+                tiles.chunked(2).forEach { rowTiles ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        rowTiles.forEach { (label, value) ->
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(NxSurfaceHi)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            ) {
+                                Column {
+                                    Text(label.uppercase(), color = FinderMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                            }
+                        }
+                        if (rowTiles.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                val extras = buildList {
+                    if (snap.dnsServers.size > 1) add("DNS 2: ${snap.dnsServers[1]}")
+                    if (snap.privateDns.isNotBlank()) add("Private DNS: ${snap.privateDns}")
+                    if (snap.metered) add("Metered connection")
+                    if (snap.upKbps > 0) add("↑ " + if (snap.upKbps >= 1000) "${snap.upKbps / 1000} Mbps" else "${snap.upKbps} Kbps")
+                }
+                if (extras.isNotEmpty()) {
+                    Text(extras.joinToString("  ·  "), color = FinderMuted, fontSize = 11.sp)
+                }
             }
-        }
-
-        Button(
-            onClick = onOpenTools,
-            colors = ButtonDefaults.buttonColors(containerColor = FinderGreen, contentColor = Color.Black),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-        ) {
-            Text("Open Tools — native UI", fontWeight = FontWeight.Bold)
         }
 
         Text("Quick tools", fontWeight = FontWeight.Bold)
@@ -453,7 +558,7 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = FinderSurface),
                             shape = RoundedCornerShape(18.dp),
-                            border = BorderStroke(1.dp, Color(0xFF26262F)),
+                            border = BorderStroke(1.dp, NxBorder),
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable { onOpenTool(tool) },
@@ -793,7 +898,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
         Card(
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Color(0xFF26262F)),
+            border = BorderStroke(1.dp, NxBorder),
             modifier = Modifier.fillMaxWidth(),
         ) {
             val updateScope = rememberCoroutineScope()
@@ -865,7 +970,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
         Card(
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Color(0xFF26262F)),
+            border = BorderStroke(1.dp, NxBorder),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -873,35 +978,138 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                     ToolIcon(R.drawable.ic_tool_cdn, size = 36)
                     Column(Modifier.weight(1f)) {
                         Text("Appearance", fontWeight = FontWeight.Bold)
-                        Text("Accent — ${AppThemeState.modeName}", color = FinderMuted, fontSize = 12.sp)
+                        Text("Theme — ${AppThemeState.modeName}", color = FinderMuted, fontSize = 12.sp)
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ACCENT_PRESETS.forEach { preset ->
-                        val selectedPreset = AppThemeState.modeName == preset.name
+                // Live preview in the selected palette, like the big
+                // apps' Look & feel gallery — the whole mood changes,
+                // not just one accent colour.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(AppThemeState.palette.bg)
+                        .border(1.dp, NxBorder, RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(
                             Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(preset.accent)
-                                .clickable {
-                                    applyAccent(preset)
-                                    context.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE)
-                                        .edit()
-                                        .putString("accent_mode", "preset")
-                                        .putString("accent_name", preset.name)
-                                        .apply()
-                                },
-                            contentAlignment = Alignment.Center,
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AppThemeState.palette.surface)
+                                .padding(12.dp),
                         ) {
-                            if (selectedPreset) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(
                                     Modifier
-                                        .size(12.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.Black)
+                                        .fillMaxWidth(0.55f)
+                                        .height(10.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(Color(0xFFE6E6E6)),
                                 )
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(0.35f)
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(AppThemeState.palette.muted),
+                                )
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(AppThemeState.palette.surfaceHi),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth(0.6f)
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(AppThemeState.palette.accent),
+                                    )
+                                }
                             }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(AppThemeState.palette.accent)
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                            ) { Text("Connect", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(AppThemeState.palette.surfaceHi)
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                            ) { Text("Details", color = Color(0xFFE6E6E6), fontSize = 11.sp) }
+                        }
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    FX_PALETTES.forEach { palette ->
+                        val selectedPalette = !AppThemeState.dynamic && AppThemeState.palette.name == palette.name
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(palette.surface)
+                                    .border(
+                                        if (selectedPalette) 2.dp else 1.dp,
+                                        if (selectedPalette) palette.accent else NxBorder,
+                                        RoundedCornerShape(16.dp),
+                                    )
+                                    .clickable {
+                                        applyPalette(palette)
+                                        context.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE)
+                                            .edit()
+                                            .putString("accent_mode", "preset")
+                                            .putString("palette_name", palette.name)
+                                            .apply()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Canvas(Modifier.size(38.dp).clip(RoundedCornerShape(50))) {
+                                    drawRect(palette.bg)
+                                    drawRect(
+                                        palette.surfaceHi,
+                                        topLeft = androidx.compose.ui.geometry.Offset(size.width / 2, 0f),
+                                        size = androidx.compose.ui.geometry.Size(size.width / 2, size.height / 2),
+                                    )
+                                    drawRect(
+                                        palette.accent,
+                                        topLeft = androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2),
+                                        size = androidx.compose.ui.geometry.Size(size.width / 2, size.height / 2),
+                                    )
+                                    drawRect(
+                                        palette.surface,
+                                        topLeft = androidx.compose.ui.geometry.Offset(0f, size.height / 2),
+                                        size = androidx.compose.ui.geometry.Size(size.width / 2, size.height / 2),
+                                    )
+                                }
+                                if (selectedPalette) {
+                                    Box(
+                                        Modifier
+                                            .size(18.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(palette.accent),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("✓", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            Text(
+                                palette.name.split(" ").first(),
+                                fontSize = 10.sp,
+                                color = if (selectedPalette) FinderGreen else FinderMuted,
+                            )
                         }
                     }
                 }
@@ -917,7 +1125,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                         )
                     }
                     Switch(
-                        checked = AppThemeState.modeName == "Dynamic",
+                        checked = AppThemeState.dynamic,
                         enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
                         onCheckedChange = { on ->
                             val prefs = context.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE)
@@ -936,7 +1144,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
         Card(
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Color(0xFF26262F)),
+            border = BorderStroke(1.dp, NxBorder),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -964,7 +1172,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
         Card(
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Color(0xFF26262F)),
+            border = BorderStroke(1.dp, NxBorder),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1035,7 +1243,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
         Card(
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Color(0xFF26262F)),
+            border = BorderStroke(1.dp, NxBorder),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

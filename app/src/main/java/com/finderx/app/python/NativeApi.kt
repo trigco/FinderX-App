@@ -18,7 +18,7 @@ object NativeApi {
         PythonRunner.ensurePython(context)
         val engine = PythonRunner.engineFile(context)
         val out = Python.getInstance().getModule("native_api")
-            .callAttr("init", engine.absolutePath).toString()
+            .callAttr("init", engine.absolutePath, SigningInfo.certSha256(context)).toString()
         initialized = true
         return out
     }
