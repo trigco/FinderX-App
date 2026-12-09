@@ -152,13 +152,18 @@ internal fun DnsTestNative() {
                     onClick = {
                         inspectBusy = true; inspectError = null; inspectRows = emptyList()
                         scope.launch {
-                            val res = api("inspect_resolver", arrayOf(inspectTarget))
-                            inspectBusy = false
-                            if (res.optBoolean("ok")) {
-                                val arr = res.optJSONArray("results")
-                                inspectRows = if (arr == null) emptyList() else (0 until arr.length()).map { arr.getJSONObject(it) }
-                            } else {
-                                inspectError = res.optString("error", "inspect failed")
+                            try {
+                                val res = api("inspect_resolver", arrayOf(inspectTarget))
+                                if (res.optBoolean("ok")) {
+                                    val arr = res.optJSONArray("results")
+                                    inspectRows = if (arr == null) emptyList() else (0 until arr.length()).map { arr.getJSONObject(it) }
+                                } else {
+                                    inspectError = res.optString("error", "inspect failed")
+                                }
+                            } catch (e: Exception) {
+                                inspectError = e.message ?: "inspect failed"
+                            } finally {
+                                inspectBusy = false
                             }
                         }
                     },
@@ -204,6 +209,8 @@ internal fun DnsTestNative() {
         }
         item {
             FxCard {
+                Text("Single lookup", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("One domain, one resolver — the fields below belong to this test only.", color = NxMuted, fontSize = 12.sp)
                 FxField(
                     value = name, onValueChange = { name = it },
                     label = "Domain to look up", singleLine = true,
@@ -229,42 +236,6 @@ internal fun DnsTestNative() {
                         label = "DoT host (blank = default)", singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                }
-                when (transport) {
-                    "UDP" -> if (udpPresets.isNotEmpty()) {
-                        Text("Public DNS — tap to select, compare runs the ticked ones", color = NxMuted, fontSize = 12.sp)
-                        FlowChips(udpPresets.map { it.first }, selUdp, multi = true) { picked ->
-                            val newly = picked.firstOrNull { it !in selUdp }
-                            selUdp = picked
-                            if (newly != null) {
-                                resolverIp = udpPresets.firstOrNull { it.first == newly }?.second ?: resolverIp
-                            }
-                        }
-                    }
-                    "DoH" -> if (dohPresets.isNotEmpty()) {
-                        Text("DoH providers — tap to select", color = NxMuted, fontSize = 12.sp)
-                        FlowChips(dohPresets.map { it.first }, selDoh, multi = true) { picked ->
-                            val newly = picked.firstOrNull { it !in selDoh }
-                            selDoh = picked
-                            if (newly != null) {
-                                dohUrl = dohPresets.firstOrNull { it.first == newly }?.second ?: dohUrl
-                            }
-                        }
-                    }
-                    else -> if (dotPresets.isNotEmpty()) {
-                        Text("DoT providers — tap to select", color = NxMuted, fontSize = 12.sp)
-                        FlowChips(dotPresets.map { it.first }, selDot, multi = true) { picked ->
-                            val newly = picked.firstOrNull { it !in selDot }
-                            selDot = picked
-                            if (newly != null) {
-                                val t = dotPresets.firstOrNull { it.first == newly }
-                                if (t != null) {
-                                    dotIp = t.second
-                                    dotHost = t.third
-                                }
-                            }
-                        }
-                    }
                 }
                 Button(
                     onClick = {
@@ -294,6 +265,52 @@ internal fun DnsTestNative() {
                 ) { Text("Run test", fontWeight = FontWeight.Bold) }
                 BusyRow(busy)
                 ErrorCard(error)
+            }
+        }
+        item {
+            FxCard {
+                Text("Compare resolvers", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Each ticked provider is asked at its own address. One tick also fills the Single lookup resolver field; two or more ticks leave that field blank, so it never pretends to be the whole selection.", color = NxMuted, fontSize = 12.sp)
+                when (transport) {
+                    "UDP" -> if (udpPresets.isNotEmpty()) {
+                        Text("Public DNS — tick the ones Compare should ask", color = NxMuted, fontSize = 12.sp)
+                        FlowChips(udpPresets.map { it.first }, selUdp, multi = true) { picked ->
+                            selUdp = picked
+                            resolverIp = if (picked.size == 1) {
+                                udpPresets.firstOrNull { it.first == picked.first() }?.second ?: ""
+                            } else {
+                                ""
+                            }
+                        }
+                    }
+                    "DoH" -> if (dohPresets.isNotEmpty()) {
+                        Text("DoH providers — tick the ones Compare should ask", color = NxMuted, fontSize = 12.sp)
+                        FlowChips(dohPresets.map { it.first }, selDoh, multi = true) { picked ->
+                            selDoh = picked
+                            dohUrl = if (picked.size == 1) {
+                                dohPresets.firstOrNull { it.first == picked.first() }?.second ?: ""
+                            } else {
+                                ""
+                            }
+                        }
+                    }
+                    else -> if (dotPresets.isNotEmpty()) {
+                        Text("DoT providers — tick the ones Compare should ask", color = NxMuted, fontSize = 12.sp)
+                        FlowChips(dotPresets.map { it.first }, selDot, multi = true) { picked ->
+                            selDot = picked
+                            if (picked.size == 1) {
+                                val t = dotPresets.firstOrNull { it.first == picked.first() }
+                                if (t != null) {
+                                    dotIp = t.second
+                                    dotHost = t.third
+                                }
+                            } else {
+                                dotIp = ""
+                                dotHost = ""
+                            }
+                        }
+                    }
+                }
                 val selForTransport = when (transport) {
                     "UDP" -> selUdp
                     "DoH" -> selDoh
