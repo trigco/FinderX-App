@@ -110,8 +110,10 @@ import com.finderx.app.net.NetworkBridge
 import com.finderx.app.python.FinderSession
 import com.finderx.app.python.PythonRunner
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val FinderGreen: Color get() = AppThemeState.accent
 private val FinderSurface: Color get() = NxSurface
@@ -523,6 +525,18 @@ private fun FinderApp() {
 @Composable
 private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
     val context = LocalContext.current
+    var engineVer by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        engineVer = try {
+            withContext(Dispatchers.IO) {
+                org.json.JSONObject(
+                    com.finderx.app.python.NativeApi.call(context, "engine_version"),
+                ).optString("version")
+            }
+        } catch (e: Exception) {
+            ""
+        }
+    }
     var snap by remember { mutableStateOf(NetworkBridge.snapshot(context)) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -571,7 +585,7 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                 shape = RoundedCornerShape(50),
             ) {
                 Text(
-                    "6.0.39",
+                    engineVer.ifBlank { "FinderX" },
                     Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     color = FinderGreen,
                     fontSize = 12.sp,
@@ -1341,7 +1355,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                     steps = 15,
                 )
                 Text(
-                    "A smaller font fits more columns per line (like Termux). FinderX 6.0.39 · Python engine inside the app · no Termux needed",
+                    "A smaller font fits more columns per line (like Termux). FinderX · Python engine inside the app · no Termux needed",
                     color = FinderMuted,
                     fontSize = 12.sp,
                 )

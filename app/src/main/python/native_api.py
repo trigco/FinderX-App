@@ -135,6 +135,13 @@ def _clean(obj):
 # DNS Resolver Pro (native)
 # --------------------------------------------------------------------------
 
+def engine_version():
+    try:
+        return _j({"ok": True, "version": _engine().__version__})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
 def dns_test(name, qtype="A", transport="udp", resolver_ip="", doh_url="",
              dot_ip="", dot_host=""):
     try:
@@ -228,9 +235,13 @@ def dns_test_all(name, qtype="A", transport="udp", only=""):
         jobs = []
         if transport == "udp":
             for p in presets["udp"]:
-                if p["name"].endswith(" alt"):
-                    continue
-                if wanted and p["short"].lower() not in wanted:
+                if wanted:
+                    # The user ticked specific chips: test exactly those
+                    # (a provider's "2" chip is its real secondary IP,
+                    # e.g. Google 2 = 8.8.4.4 — a distinct resolver).
+                    if p["short"].lower() not in wanted:
+                        continue
+                elif p["name"].endswith(" alt"):
                     continue
                 jobs.append((p["short"], {"resolver_ip": p["ip"]}))
         elif transport == "doh":

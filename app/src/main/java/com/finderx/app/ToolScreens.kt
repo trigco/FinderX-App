@@ -135,7 +135,8 @@ internal fun DnsTestNative() {
             FxCard {
                 FxField(
                     value = name, onValueChange = { name = it },
-                    label = "Domain or IP", singleLine = true,
+                    label = "Domain to look up", singleLine = true,
+                    placeholder = "example.com",
                     modifier = Modifier.fillMaxWidth(),
                 )
                 FlowChips(listOf("A", "AAAA", "CNAME", "MX", "NS", "TXT", "PTR"), setOf(qtype)) { qtype = it.first() }
@@ -144,6 +145,7 @@ internal fun DnsTestNative() {
                     "UDP" -> FxField(
                         value = resolverIp, onValueChange = { resolverIp = it },
                         label = "Resolver IP (blank = connected DNS)", singleLine = true,
+                        placeholder = "8.8.8.8",
                         modifier = Modifier.fillMaxWidth(),
                     )
                     "DoH" -> FxField(
@@ -196,6 +198,8 @@ internal fun DnsTestNative() {
                 Button(
                     onClick = {
                         busy = true; error = null; result = null
+                        compareRows = emptyList(); compareIntercepted = 0
+                        compareInterceptor = ""; compareIdentical = false
                         scope.launch {
                             val res = api(
                                 "dns_test",
@@ -203,7 +207,14 @@ internal fun DnsTestNative() {
                             )
                             busy = false
                             if (res.optBoolean("ok")) result = res
-                            else error = res.optString("error", "query failed")
+                            else {
+                                val raw = res.optString("error", "query failed")
+                                error = if (raw == "timeout" && transport == "UDP") {
+                                    "timeout — no reply came back. This network may block outgoing DNS (UDP port 53) to outside resolvers; the DoH tab runs over HTTPS and usually still works."
+                                } else {
+                                    raw
+                                }
+                            }
                         }
                     },
                     enabled = !busy && name.isNotBlank(),
@@ -220,12 +231,9 @@ internal fun DnsTestNative() {
                 OutlinedButton(
                     onClick = {
                         compareBusy = true; compareRows = emptyList(); compareIdentical = false
-                        compareIntercepted = 0; compareInterceptor = ""; error = null
+                        compareIntercepted = 0; compareInterceptor = ""; error = null; result = null
                         scope.launch {
-                            val only = selForTransport
-                                .map { it.removeSuffix(" 2") }
-                                .distinct()
-                                .joinToString(",")
+                            val only = selForTransport.joinToString(",")
                             val res = api("dns_test_all", arrayOf(name, qtype, transport.lowercase(), only))
                             compareBusy = false
                             if (res.optBoolean("ok")) {
@@ -338,10 +346,15 @@ internal fun DnsTestNative() {
                             )
                         }
                     } else {
-                        Text("No answer records", color = NxMuted, fontSize = 13.sp)
+                        val st = res.optString("status")
                         Text(
-                            "No reply came back — on UDP this usually means the network blocks outgoing DNS (port 53) to outside resolvers. Try the DoH tab, which runs over HTTPS.",
-                            color = NxAmber, fontSize = 12.sp,
+                            when (st) {
+                                "NXDOMAIN" -> "The resolver answered NXDOMAIN — this name does not exist."
+                                "NOERROR" -> "The resolver answered, but this name has no $qtype records."
+                                "" -> "No answer records."
+                                else -> "The resolver answered $st, with no records."
+                            },
+                            color = NxMuted, fontSize = 13.sp,
                         )
                     }
                 }
