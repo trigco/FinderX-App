@@ -215,6 +215,7 @@ def response_check(host, scheme="https", port=0, proxy="", method=""):
         )
         headers = res.get("headers") or {}
         lh = {str(k).lower(): str(v) for k, v in headers.items()}
+        conn_hdr = lh.get("connection", "").lower()
         out = {
             "ok": True, "host": host, "ip": ip, "scheme": scheme, "port": int(port),
             "code": res.get("code", 0), "elapsed_ms": res.get("elapsed_ms", 0),
@@ -223,12 +224,25 @@ def response_check(host, scheme="https", port=0, proxy="", method=""):
             "server": lh.get("server", ""),
             "headers": {str(k): str(v) for k, v in list(headers.items())[:40]},
             "method": (method or "").strip().upper() or str(fx.CFG.get("method", "GET")),
+            # Connection + timing breakdown straight from the probe —
+            # the console analyzer shows these; the app used to drop them.
+            "connection": "close" if "close" in conn_hdr else "keep-alive",
+            "tls_handshake": bool(res.get("tls_handshake")),
+            "dns_ms": res.get("dns_ms", 0), "connect_ms": res.get("connect_ms", 0),
+            "tls_ms": res.get("tls_ms", 0), "ttfb_ms": res.get("ttfb_ms", 0),
+            "download_ms": res.get("download_ms", 0),
         }
         if res.get("ok"):
             try:
                 info = fx.detect_cdn(headers, ip)
                 if isinstance(info, dict):
-                    out["cdn"] = info.get("cdn") or ""
+                    cdn_name = info.get("cdn") or ""
+                    # Standing rule: F5 BigIP is a Server, never a CDN.
+                    if "bigip" in cdn_name.lower():
+                        if not out["server"]:
+                            out["server"] = cdn_name
+                        cdn_name = ""
+                    out["cdn"] = cdn_name
                     out["cdn_score"] = info.get("score", 0)
                     out["origin"] = info.get("origin") or ""
             except Exception:  # noqa: BLE001
@@ -483,6 +497,40 @@ def scan_start_file(path, protocols_json, threads):
             return _j({"ok": False, "error": err})
         return _j({"ok": True, "total": scan.stats.total,
                    "targets": target_set.count, "unmatched": unmatched_n})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def scan_start_files(paths_json, protocols_json, threads):
+    """Import & Scan with several files at once: parse each with the
+    engine's smart parser and merge all targets into one scan."""
+    try:
+        fx = _engine()
+        endpoints = _endpoints_for(json.loads(protocols_json))
+        if not endpoints:
+            return _j({"ok": False, "error": "no protocols selected"})
+        paths = json.loads(paths_json)
+        segs = []
+        total_unmatched = 0
+        used = 0
+        for path in paths:
+            target_set, unmatched, _records = fx.parse_file_targets(path)
+            total_unmatched += unmatched if isinstance(unmatched, int) else len(unmatched or [])
+            if target_set.count:
+                segs.extend(target_set.segs)
+                used += 1
+        if not segs:
+            return _j({"ok": False, "error": "no targets found in the selected files",
+                       "unmatched": total_unmatched})
+        merged = fx.TargetSet(segs)
+        label = "%d file(s) import" % used
+        scan, err = _begin_scan(fx, merged, endpoints,
+                                max(1, min(300, int(threads))), label)
+        if err:
+            return _j({"ok": False, "error": err})
+        return _j({"ok": True, "total": scan.stats.total,
+                   "targets": merged.count, "unmatched": total_unmatched,
+                   "files": used})
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
@@ -839,7 +887,21 @@ def cdn_check(host):
                 "scheme": used_scheme,
                 "code": res.get("code", 0),
                 "server": headers.get("Server", "") if isinstance(headers, dict) else "",
+                "role": "direct IP probe",
+                "schemes": [{
+                    "scheme": used_scheme,
+                    "port": 443 if used_scheme == "https" else 80,
+                    "code": res.get("code", 0), "ok": bool(res.get("ok")),
+                    "error": str(res.get("error") or "")[:100],
+                    "server": headers.get("Server", "") if isinstance(headers, dict) else "",
+                    "elapsed_ms": res.get("elapsed_ms", 0),
+                    "tls_handshake": bool(res.get("tls_handshake")),
+                }],
             }
+            if "bigip" in row["cdn"].lower():
+                if not row["server"]:
+                    row["server"] = row["cdn"]
+                row["cdn"] = ""
             try:
                 asn = fx.asn_lookup(root)
                 if isinstance(asn, dict):
@@ -862,12 +924,39 @@ def cdn_check(host):
         out = {"ok": True, "host": root, "doc_ok": bool(doc.get("ok"))}
         if not doc.get("ok"):
             out["error"] = str(doc.get("error") or "could not fetch the site")[:160]
+
+        def slim(r):
+            row = {k: r.get(k) for k in
+                   ("host", "ip", "cdn", "confidence_level", "confidence",
+                    "provider", "asn", "asn_holder", "cname", "role") if k in r}
+            schemes = []
+            for h in r.get("http") or []:
+                if isinstance(h, dict):
+                    hh = h.get("headers") or {}
+                    schemes.append({
+                        "scheme": h.get("scheme", ""), "port": h.get("port", 0),
+                        "code": h.get("code", 0), "ok": bool(h.get("ok")),
+                        "error": str(h.get("error") or "")[:100],
+                        "server": hh.get("Server", "") if isinstance(hh, dict) else "",
+                        "elapsed_ms": h.get("elapsed_ms", 0),
+                        "tls_handshake": bool(h.get("tls_handshake")),
+                    })
+            row["schemes"] = schemes
+            return row
+
         rows = []
+        # The console puts the root/origin probe first; the graph itself
+        # only returns discovered hosts, so probe the root explicitly.
+        try:
+            root_probe = fx._probe_delivery_host(root, session, {"landing:root"})
+            if isinstance(root_probe, dict):
+                root_probe["role"] = "origin / primary"
+                rows.append(slim(root_probe))
+        except Exception:  # noqa: BLE001
+            pass
         for r in results or []:
             if isinstance(r, dict):
-                rows.append({k: r.get(k) for k in
-                             ("host", "ip", "cdn", "confidence_level", "confidence",
-                              "provider", "asn", "asn_holder", "cname") if k in r})
+                rows.append(slim(r))
         out["hosts"] = _clean(rows)
         try:
             fx.add_history("CDN Finder", root, "%d hosts" % len(rows))
@@ -896,6 +985,33 @@ def _aggregate(fn_map, arg):
     return sorted(found), by_source
 
 
+def _src_certspotter(fx, domain):
+    """Extra passive source (app-only): CertSpotter certificate log API."""
+    session = fx.new_session()
+    resp = session.get(
+        "https://api.certspotter.com/v1/issuances",
+        params={"domain": domain, "include_subdomains": "true",
+                "expand": "dns_names"},
+        timeout=20,
+    )
+    hosts = set()
+    for item in resp.json() or []:
+        for name in item.get("dns_names") or []:
+            name = str(name).strip().lower().lstrip("*.")
+            if name.endswith(domain):
+                hosts.add(name)
+    return hosts
+
+
+def _src_anubis(fx, domain):
+    """Extra passive source (app-only): Anubis subdomain database."""
+    session = fx.new_session()
+    resp = session.get("https://jonlu.ca/anubis/subdomains/" + domain,
+                       timeout=20)
+    return {str(v).strip().lower() for v in (resp.json() or [])
+            if str(v).strip().lower().endswith(domain)}
+
+
 def subdomains(domain):
     try:
         fx = _engine()
@@ -905,6 +1021,8 @@ def subdomains(domain):
             "alienvault": fx._src_alienvault, "rapiddns": fx._src_rapiddns,
             "jldc": fx._src_jldc, "urlscan": fx._src_urlscan,
             "wayback": fx._src_wayback, "dnsniffer": fx._src_dnsniffer,
+            "certspotter": lambda arg: _src_certspotter(fx, arg),
+            "anubis": lambda arg: _src_anubis(fx, arg),
         }
         hosts, by_source = _aggregate(sources, d)
         try:
@@ -938,6 +1056,215 @@ def dosu(keyword):
 # --------------------------------------------------------------------------
 # Saved scans (checkpoints) + custom rules
 # --------------------------------------------------------------------------
+
+def ranges_sync():
+    """Native version of the console 'Sync Provider CIDRs' tool (menu 13).
+
+    The console tool keeps its fetchers as closures inside an interactive
+    function, so they cannot be called directly; this mirrors them using
+    the engine's own top-level helpers (http_json / http_text /
+    _merge_provider_ranges / save_range_cache), so merged ranges land in
+    exactly the same store the console would produce."""
+    try:
+        import ipaddress
+        import re as _re
+        from datetime import datetime, timezone
+        from html import unescape as _unescape
+
+        fx = _engine()
+        warnings_map = {}
+
+        def ripestat_ranges(asn, expected_holder):
+            params = {"resource": "AS%d" % asn, "sourceapp": "FinderX"}
+            overview = fx.http_json(
+                "https://stat.ripe.net/data/as-overview/data.json",
+                timeout=15, params=params)
+            if overview.get("status") != "ok":
+                raise RuntimeError("RIPEstat ASN lookup failed")
+            holder = str((overview.get("data") or {}).get("holder", ""))
+            holder_key = _re.sub(r"[^a-z0-9]", "", holder.lower())
+            expected_key = _re.sub(r"[^a-z0-9]", "", expected_holder.lower())
+            if expected_key not in holder_key:
+                raise RuntimeError("AS%d holder changed (got %s)"
+                                   % (asn, holder or "unknown"))
+            query = dict(params, min_peers_seeing=10)
+            feed = fx.http_json(
+                "https://stat.ripe.net/data/announced-prefixes/data.json",
+                timeout=20, params=query)
+            if feed.get("status") != "ok":
+                raise RuntimeError("RIPEstat announced-prefixes request failed")
+            now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+            v4, v6 = [], []
+            for row in (feed.get("data") or {}).get("prefixes", []):
+                timelines = row.get("timelines") or []
+                if timelines:
+                    recent = False
+                    for timeline in timelines:
+                        end = timeline.get("endtime")
+                        if not end:
+                            recent = True
+                            break
+                        try:
+                            seen = datetime.strptime(str(end)[:19],
+                                                     "%Y-%m-%dT%H:%M:%S")
+                            if (now_utc - seen).total_seconds() <= 48 * 3600:
+                                recent = True
+                                break
+                        except ValueError:
+                            continue
+                    if not recent:
+                        continue
+                try:
+                    net = ipaddress.ip_network(str(row.get("prefix", "")),
+                                               strict=False)
+                except ValueError:
+                    continue
+                if not net.is_global:
+                    continue
+                (v4 if net.version == 4 else v6).append(str(net))
+            return v4, v6
+
+        def fetch_bgp(asn_pairs):
+            v4, v6, used, errors = [], [], [], []
+            for asn, holder in asn_pairs:
+                try:
+                    a4, a6 = ripestat_ranges(asn, holder)
+                    v4.extend(a4)
+                    v6.extend(a6)
+                    used.append("AS%d" % asn)
+                except Exception as exc:  # noqa: BLE001
+                    errors.append("AS%d: %s" % (asn, str(exc)[:90]))
+            return v4, v6, used, errors
+
+        def mark_synced(key, source):
+            fx.PROVIDERS[key]["source"] = source
+            fx.PROVIDERS[key]["synced"] = time.strftime("%Y-%m-%d %H:%M")
+
+        def sync_cf():
+            v4 = [x for x in fx.http_text("https://www.cloudflare.com/ips-v4", timeout=12).split() if "/" in x]
+            v6 = [x for x in fx.http_text("https://www.cloudflare.com/ips-v6", timeout=12).split() if "/" in x]
+            if not v4:
+                raise RuntimeError("Cloudflare official feed was empty")
+            b4, b6, used, errors = fetch_bgp([(13335, "Cloudflare")])
+            fx._merge_provider_ranges("cloudflare", v4 + b4, v6 + b6)
+            mark_synced("cloudflare", "merged: Cloudflare official + RIPEstat BGP " + ",".join(used))
+            if errors:
+                warnings_map["Cloudflare"] = "; ".join(errors)
+            return len(fx.PROVIDERS["cloudflare"]["v4"]) + len(fx.PROVIDERS["cloudflare"]["v6"])
+
+        def sync_cf_front():
+            j = fx.http_json("https://ip-ranges.amazonaws.com/ip-ranges.json", timeout=18)
+            v4 = [p["ip_prefix"] for p in j.get("prefixes", [])
+                  if p.get("service") == "CLOUDFRONT" and p.get("region") == "GLOBAL"]
+            v6 = [p["ipv6_prefix"] for p in j.get("ipv6_prefixes", [])
+                  if p.get("service") == "CLOUDFRONT" and p.get("region") == "GLOBAL"]
+            if not v4:
+                raise RuntimeError("AWS CLOUDFRONT/GLOBAL feed was empty")
+            fx._merge_provider_ranges("cloudfront", v4, v6)
+            mark_synced("cloudfront", "merged: AWS CloudFront GLOBAL official feed")
+            return len(fx.PROVIDERS["cloudfront"]["v4"]) + len(fx.PROVIDERS["cloudfront"]["v6"])
+
+        def sync_google():
+            j = fx.http_json("https://www.gstatic.com/ipranges/goog.json", timeout=15)
+            v4 = [p["ipv4Prefix"] for p in j.get("prefixes", []) if "ipv4Prefix" in p]
+            v6 = [p["ipv6Prefix"] for p in j.get("prefixes", []) if "ipv6Prefix" in p]
+            if not v4:
+                raise RuntimeError("Google official feed was empty")
+            fx._merge_provider_ranges("google", v4, v6)
+            mark_synced("google", "merged: Google official feed")
+            return len(fx.PROVIDERS["google"]["v4"]) + len(fx.PROVIDERS["google"]["v6"])
+
+        def sync_fastly():
+            j = fx.http_json("https://api.fastly.com/public-ip-list", timeout=18)
+            v4 = [x for x in j.get("addresses", []) if "/" in str(x)]
+            v6 = [x for x in j.get("ipv6_addresses", []) if "/" in str(x)]
+            if not v4:
+                raise RuntimeError("Fastly official public-ip-list feed was empty")
+            b4, b6, used, errors = fetch_bgp([(54113, "Fastly")])
+            fx._merge_provider_ranges("fastly", v4 + b4, v6 + b6)
+            mark_synced("fastly", "merged: Fastly official + RIPEstat BGP " + ",".join(used))
+            if errors:
+                warnings_map["Fastly"] = "; ".join(errors)
+            return len(fx.PROVIDERS["fastly"]["v4"]) + len(fx.PROVIDERS["fastly"]["v6"])
+
+        def sync_bgp_provider(key, pairs, label):
+            v4, v6, used, errors = fetch_bgp(pairs)
+            if not (v4 or v6):
+                raise RuntimeError("No recent global prefixes were returned by RIPEstat")
+            fx._merge_provider_ranges(key, v4, v6)
+            mark_synced(key, "RIPEstat BGP supplement " + ",".join(used))
+            if errors:
+                warnings_map[label] = "; ".join(errors)
+            return len(v4) + len(v6)
+
+        def sync_azure_frontdoor():
+            page = _unescape(fx.http_text(
+                "https://www.microsoft.com/en-us/download/confirmation.aspx?id=56519",
+                timeout=18))
+            matches = _re.findall(
+                r"(https?://download\.microsoft\.com/download/[^\"'<>\s]*"
+                r"ServiceTags_Public_(\d{8})\.json)", page, _re.I)
+            if not matches:
+                raise RuntimeError("Microsoft Download Center did not expose a dated Service Tags JSON link")
+            download_url, feed_date = max(matches, key=lambda item: item[1])
+            data = fx.http_json(download_url, timeout=30)
+            if data.get("cloud") != "Public":
+                raise RuntimeError("Unexpected Microsoft cloud feed")
+            tag = next((item for item in data.get("values", [])
+                        if item.get("name") == "AzureFrontDoor.Frontend"), None)
+            if not tag:
+                raise RuntimeError("AzureFrontDoor.Frontend tag missing in Microsoft feed")
+            raw = (tag.get("properties") or {}).get("addressPrefixes", [])
+            v4 = []
+            for cidr in raw:
+                try:
+                    network = ipaddress.ip_network(str(cidr), strict=False)
+                    if network.version == 4:
+                        v4.append(str(network))
+                except ValueError:
+                    continue
+            if not v4:
+                raise RuntimeError("No valid IPv4 Azure Front Door frontend ranges in feed")
+            fx._merge_provider_ranges("azure_frontdoor", v4, [])
+            mark_synced("azure_frontdoor", "Microsoft Service Tags " + feed_date)
+            return len(fx.PROVIDERS["azure_frontdoor"]["v4"])
+
+        tasks = [
+            ("Cloudflare", sync_cf), ("CloudFront", sync_cf_front),
+            ("Google", sync_google), ("Fastly", sync_fastly),
+            ("Akamai (BGP)", lambda: sync_bgp_provider(
+                "akamai", [(20940, "Akamai"), (16625, "Akamai"), (21342, "Akamai")], "Akamai")),
+            ("Imperva (BGP)", lambda: sync_bgp_provider(
+                "imperva", [(19551, "Incapsula")], "Imperva")),
+            ("CDN77 (BGP)", lambda: sync_bgp_provider(
+                "cdn77", [(60068, "CDN77")], "CDN77")),
+            ("Gcore (BGP)", lambda: sync_bgp_provider(
+                "gcore", [(199524, "G-Core")], "Gcore")),
+            ("Azure Front Door", sync_azure_frontdoor),
+        ]
+        results = []
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            futures = {pool.submit(fn): name for name, fn in tasks}
+            for fut in futures:
+                name = futures[fut]
+                try:
+                    results.append({"name": name, "ok": True,
+                                    "count": int(fut.result())})
+                except Exception as exc:  # noqa: BLE001
+                    results.append({"name": name, "ok": False,
+                                    "error": str(exc)[:120]})
+        fx.RANGES.rebuild()
+        fx.save_range_cache()
+        try:
+            fx.add_history("Sync Provider CIDRs", "official + BGP",
+                           "%d/%d feeds ok" % (sum(1 for r in results if r["ok"]),
+                                               len(results)))
+        except Exception:  # noqa: BLE001
+            pass
+        return _j({"ok": True, "results": results, "warnings": warnings_map})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
 
 def saved_scans():
     try:
