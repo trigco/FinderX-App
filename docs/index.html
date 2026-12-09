@@ -183,7 +183,6 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="#2EEA8C" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.3"/><path d="M12 12.7v-1.4M12 1.2v2.2M12 20.6v2.2M1.2 12h2.2M20.6 12h2.2"/></svg>
       FinderX
     </div>
-    <div>Releases and source on <a href="https://github.com/trigco/FinderX-App/releases">GitHub</a> · <span id="footBuild">FinderX</span></div>
   </div>
 </footer>
 
@@ -196,7 +195,6 @@
       if (j.versionCode) {
         document.getElementById('buildBadge').textContent = 'BUILD ' + j.versionCode;
         document.querySelectorAll('.buildNum').forEach(e => e.textContent = j.versionCode);
-        document.getElementById('footBuild').textContent = 'FinderX build ' + j.versionCode + ' · engine ' + (j.versionName || '');
       }
     })
     .catch(() => { document.getElementById('buildBadge').textContent = 'LATEST'; });
