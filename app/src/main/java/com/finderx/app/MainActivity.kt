@@ -461,7 +461,7 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                             painterResource(
                                 if (snap.networkType.contains("Wi-Fi", ignoreCase = true) ||
                                     snap.networkType.contains("WiFi", ignoreCase = true)
-                                ) R.drawable.ic_tool_dns else R.drawable.ic_stat_finderx
+                                ) R.drawable.ic_tool_dns else R.drawable.ic_tool_dnstest
                             ),
                             contentDescription = null,
                             tint = FinderGreen,
