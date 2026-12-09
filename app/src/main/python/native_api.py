@@ -139,6 +139,18 @@ def dns_test(name, qtype="A", transport="udp", resolver_ip="", doh_url="",
              dot_ip="", dot_host=""):
     try:
         fx = _engine()
+        resolver_ip = (resolver_ip or "").strip()
+        doh_url = (doh_url or "").strip()
+        dot_ip = (dot_ip or "").strip()
+        dot_host = (dot_host or "").strip()
+        if transport == "dot" and not dot_ip and dot_host:
+            # Manual DoT entry gives only a hostname; the engine's DoT
+            # query also needs the server IP.
+            try:
+                import socket as _socket
+                dot_ip = _socket.gethostbyname(dot_host)
+            except Exception:  # noqa: BLE001
+                pass
         res = fx.dns_test_query(
             name, qtype=qtype, transport=transport,
             resolver_ip=resolver_ip or None,
@@ -178,24 +190,33 @@ def dns_presets():
     the engine's DoT table plus app extras, and the DoH list."""
     try:
         fx = _engine()
+        def _short(n):
+            for suffix in (" Public DNS", " Secure DNS", " Secure",
+                           " Security", " Unfiltered", " DNS"):
+                if n.endswith(suffix):
+                    n = n[: -len(suffix)]
+            return n.replace("UltraDNS", "").strip() or n
+
         udp = []
         for name, ips in fx.DNS_PUBLIC_RESOLVERS:
             for i, ip in enumerate(ips):
                 udp.append({"name": name if i == 0 else name + " alt",
+                            "short": _short(name) if i == 0 else _short(name) + " 2",
                             "ip": ip})
-        dot = [{"name": n, "ip": ip, "host": h}
+        dot = [{"name": n, "short": _short(n), "ip": ip, "host": h}
                for n, ip, h in fx._DOT_RESOLVERS]
         seen = {d["name"] for d in dot}
         for name, ip, host in _DOT_EXTRA:
             if name not in seen:
-                dot.append({"name": name, "ip": ip, "host": host})
-        doh = [{"name": n, "url": u} for n, u in _DOH_PRESETS]
+                dot.append({"name": name, "short": _short(name),
+                            "ip": ip, "host": host})
+        doh = [{"name": n, "short": _short(n), "url": u} for n, u in _DOH_PRESETS]
         return _j({"ok": True, "udp": udp, "dot": dot, "doh": doh})
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
 
-def dns_test_all(name, qtype="A", transport="udp"):
+def dns_test_all(name, qtype="A", transport="udp", only=""):
     """Compare-all: run the same query against every preset of one
     transport in parallel — the console Resolver Pro's default mode.
     Rows come back in preset order with status, time and first answers."""
@@ -203,19 +224,26 @@ def dns_test_all(name, qtype="A", transport="udp"):
         fx = _engine()
         presets = json.loads(dns_presets())
         transport = (transport or "udp").lower()
+        wanted = {w.strip().lower() for w in (only or "").split(",") if w.strip()}
         jobs = []
         if transport == "udp":
             for p in presets["udp"]:
                 if p["name"].endswith(" alt"):
                     continue
-                jobs.append((p["name"], {"resolver_ip": p["ip"]}))
+                if wanted and p["short"].lower() not in wanted:
+                    continue
+                jobs.append((p["short"], {"resolver_ip": p["ip"]}))
         elif transport == "doh":
             for p in presets["doh"]:
-                jobs.append((p["name"], {"doh_resolver": p["url"]}))
+                if wanted and p["short"].lower() not in wanted:
+                    continue
+                jobs.append((p["short"], {"doh_resolver": p["url"]}))
         elif transport == "dot":
             for p in presets["dot"]:
-                jobs.append((p["name"], {"dot_ip": p["ip"],
-                                         "dot_host": p["host"]}))
+                if wanted and p["short"].lower() not in wanted:
+                    continue
+                jobs.append((p["short"], {"dot_ip": p["ip"],
+                                           "dot_host": p["host"]}))
         else:
             return _j({"ok": False, "error": "unknown transport"})
 
@@ -239,7 +267,16 @@ def dns_test_all(name, qtype="A", transport="udp"):
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             rows = list(pool.map(run_one, jobs))
-        return _j({"ok": True, "rows": rows, "total": len(rows)})
+        # ISP-interception tell: if every resolver that answered returns
+        # the IDENTICAL answer set, the queries almost certainly never
+        # reached those resolvers — a middlebox (the ISP) answered all
+        # of them itself. Flag it so the UI can warn instead of showing
+        # fake NOERRORs at face value.
+        answered = [tuple(sorted(r["values"])) for r in rows
+                    if r["values"] and not r["error"]]
+        identical = len(answered) >= 3 and len(set(answered)) == 1
+        return _j({"ok": True, "rows": rows, "total": len(rows),
+                   "identical_answers": identical})
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 

@@ -21,6 +21,20 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -35,6 +49,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -129,11 +144,19 @@ private fun loadAccent(context: Context) {
 
 private fun finderColors(): androidx.compose.material3.ColorScheme = darkColorScheme(
     primary = AppThemeState.accent,
+    onPrimary = Color.Black,
+    primaryContainer = AppThemeState.accentSoft,
+    onPrimaryContainer = AppThemeState.accent,
+    secondary = AppThemeState.accent,
+    secondaryContainer = AppThemeState.accentSoft,
+    onSecondaryContainer = AppThemeState.accent,
     background = NxBg,
     surface = NxSurface,
     surfaceVariant = NxSurfaceHi,
-    secondaryContainer = AppThemeState.accentSoft,
-    onSecondaryContainer = AppThemeState.accent,
+    surfaceContainerLow = NxSurface,
+    surfaceContainer = NxSurface,
+    surfaceContainerHigh = NxSurfaceHi,
+    surfaceContainerHighest = NxSurfaceHi,
     tertiary = Color(0xFFF5A623),
     error = Color(0xFFF47067),
     outlineVariant = NxBorder,
@@ -155,7 +178,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = finderColors()) {
                 if (official) {
-                    FinderApp()
+                    var showSplash by remember { mutableStateOf(true) }
+                    LaunchedEffect(Unit) {
+                        delay(1700)
+                        showSplash = false
+                    }
+                    if (showSplash) SplashScreen() else FinderApp()
                 } else {
                     TamperedScreen()
                 }
@@ -206,6 +234,85 @@ private fun TamperedScreen() {
                 "the original source.",
             color = FinderMuted, fontSize = 14.sp,
         )
+    }
+}
+
+
+/** Animated in-app splash: pulsing target rings + wordmark on a matte,
+ *  palette-tinted backdrop — the premium first impression, replacing the
+ *  bare system splash (black + static logo). */
+@Composable
+private fun SplashScreen() {
+    val infinite = rememberInfiniteTransition(label = "splash")
+    val pulse by infinite.animateFloat(
+        initialValue = 0.45f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pulse",
+    )
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val fade by animateFloatAsState(if (shown) 1f else 0f, tween(550), label = "splashFade")
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(NxBg),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(AppThemeState.accent.copy(alpha = 0.13f), Color.Transparent),
+                    center = center,
+                    radius = size.minDimension * 0.8f,
+                ),
+                radius = size.minDimension * 0.8f,
+            )
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.alpha(fade),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(170.dp)) {
+                    val accent = AppThemeState.accent
+                    for (i in 0..2) {
+                        val phase = (pulse + i * 0.22f) % 1f
+                        drawCircle(
+                            color = accent.copy(alpha = (1f - phase) * 0.35f),
+                            radius = size.minDimension / 2f * (0.45f + phase * 0.55f),
+                            style = Stroke(width = 2.5f),
+                        )
+                    }
+                }
+                Icon(
+                    painterResource(R.drawable.ic_brand),
+                    contentDescription = null,
+                    tint = FinderGreen,
+                    modifier = Modifier.size(76.dp),
+                )
+            }
+            Spacer(Modifier.height(22.dp))
+            Text(
+                "FinderX",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "NETWORK RECON",
+                color = FinderMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 4.sp,
+            )
+            Spacer(Modifier.height(30.dp))
+            LinearProgressIndicator(
+                color = FinderGreen,
+                trackColor = NxSurfaceHi,
+                modifier = Modifier
+                    .width(120.dp)
+                    .clip(RoundedCornerShape(50)),
+            )
+        }
     }
 }
 
@@ -261,13 +368,23 @@ private fun FinderApp() {
             onDismissRequest = { updateDismissed = true },
             title = { Text("Update available — build ${pendingInfo.code}") },
             text = {
-                Text(
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (updatePct >= 0) {
+                            "Downloading… $updatePct%"
+                        } else {
+                            pendingInfo.notes.ifBlank { "A newer FinderX build is ready. It installs over this app — data and settings stay." }
+                        }
+                    )
                     if (updatePct >= 0) {
-                        "Downloading… $updatePct%"
-                    } else {
-                        pendingInfo.notes.ifBlank { "A newer FinderX build is ready. It installs over this app — data and settings stay." }
+                        LinearProgressIndicator(
+                            progress = { updatePct / 100f },
+                            color = FinderGreen,
+                            trackColor = NxSurfaceHi,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                )
+                }
             },
             confirmButton = {
                 TextButton(
@@ -383,6 +500,7 @@ private fun FinderApp() {
 
 // ---------------------------------------------------------------- Home
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
     val context = LocalContext.current
@@ -411,7 +529,7 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_tool_scan),
+                    painterResource(R.drawable.ic_brand),
                     contentDescription = null,
                     tint = FinderGreen,
                     modifier = Modifier.size(26.dp),
@@ -460,9 +578,14 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                     ) {
                         Icon(
                             painterResource(
-                                if (snap.networkType.contains("Wi-Fi", ignoreCase = true) ||
-                                    snap.networkType.contains("WiFi", ignoreCase = true)
-                                ) R.drawable.ic_tool_dns else R.drawable.ic_tool_dnstest
+                                when {
+                                    snap.networkType.contains("Wi-Fi", ignoreCase = true) ||
+                                        snap.networkType.contains("WiFi", ignoreCase = true) ||
+                                        snap.transports.contains("WIFI") -> R.drawable.ic_net_wifi
+                                    snap.transports.contains("CELLULAR") ||
+                                        snap.networkType.contains("Mobile", ignoreCase = true) -> R.drawable.ic_net_cell
+                                    else -> R.drawable.ic_tool_dns
+                                }
                             ),
                             contentDescription = null,
                             tint = FinderGreen,
@@ -544,7 +667,22 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                     if (snap.upKbps > 0) add("↑ " + if (snap.upKbps >= 1000) "${snap.upKbps / 1000} Mbps" else "${snap.upKbps} Kbps")
                 }
                 if (extras.isNotEmpty()) {
-                    Text(extras.joinToString("  ·  "), color = FinderMuted, fontSize = 11.sp)
+                    HorizontalDivider(color = NxBorder)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        extras.forEach { extra ->
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(NxSurfaceHi)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                Text(extra, color = FinderMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -562,6 +700,7 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                             border = BorderStroke(1.dp, NxBorder),
                             modifier = Modifier
                                 .weight(1f)
+                                .height(78.dp)
                                 .clickable { onOpenTool(tool) },
                         ) {
                             Row(
@@ -574,6 +713,7 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                                     tool.title,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 13.sp,
+                                    maxLines = 2,
                                 )
                             }
                         }
@@ -915,51 +1055,57 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                     }
                 }
                 if (downloadPct >= 0) {
-                    Text("Downloading… $downloadPct%", color = FinderGreen, fontSize = 13.sp)
+                    LinearProgressIndicator(
+                        progress = { downloadPct / 100f },
+                        color = FinderGreen,
+                        trackColor = NxSurfaceHi,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("Downloading build ${pendingUpdate?.code ?: ""}… $downloadPct%", color = FinderMuted, fontSize = 12.sp)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
+                Button(
+                    onClick = {
+                        val info = pendingUpdate
+                        if (info == null) {
                             updateScope.launch {
                                 updateState = "Checking…"
                                 try {
-                                    val info = Updater.check(context)
-                                    if (info == null) {
+                                    val found = Updater.check(context)
+                                    if (found == null) {
                                         updateState = "You're on the latest build (${Updater.currentCode(context)})"
                                     } else {
-                                        pendingUpdate = info
-                                        updateState = "Build ${info.code} available — ${info.name}"
+                                        pendingUpdate = found
+                                        updateState = "Build ${found.code} available — ${found.name}"
                                     }
                                 } catch (e: Exception) {
                                     updateState = "Check failed — ${e.message ?: "network error"}"
                                 }
                             }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = FinderGreen, contentColor = Color.Black),
-                        shape = RoundedCornerShape(12.dp),
-                    ) { Text("Check for updates", fontWeight = FontWeight.Bold) }
-                    if (pendingUpdate != null) {
-                        Button(
-                            onClick = {
-                                val info = pendingUpdate ?: return@Button
-                                updateScope.launch {
-                                    try {
-                                        downloadPct = 0
-                                        val file = Updater.download(context, info) { pct -> downloadPct = pct }
-                                        downloadPct = -1
-                                        if (!Updater.install(context, file)) {
-                                            updateState = "Allow “install unknown apps” for FinderX, then tap Update again"
-                                        }
-                                    } catch (e: Exception) {
-                                        downloadPct = -1
-                                        updateState = "Download failed — ${e.message ?: "network error"}"
+                        } else {
+                            updateScope.launch {
+                                try {
+                                    downloadPct = 0
+                                    val file = Updater.download(context, info) { pct -> downloadPct = pct }
+                                    downloadPct = -1
+                                    if (!Updater.install(context, file)) {
+                                        updateState = "Allow “install unknown apps” for FinderX, then tap Update again"
                                     }
+                                } catch (e: Exception) {
+                                    downloadPct = -1
+                                    updateState = "Download failed — ${e.message ?: "network error"}"
                                 }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = FinderGreen, contentColor = Color.Black),
-                            shape = RoundedCornerShape(12.dp),
-                        ) { Text("Update now", fontWeight = FontWeight.Bold) }
-                    }
+                            }
+                        }
+                    },
+                    enabled = downloadPct < 0,
+                    colors = ButtonDefaults.buttonColors(containerColor = FinderGreen, contentColor = Color.Black),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                ) {
+                    Text(
+                        if (pendingUpdate == null) "Check for updates" else "Update to build ${pendingUpdate!!.code}",
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
                 Text(
                     "Updates download from GitHub Releases and install over this app — your data and settings stay. The app also checks once a day on its own.",
@@ -976,7 +1122,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ToolIcon(R.drawable.ic_tool_cdn, size = 36)
+                    ToolIcon(R.drawable.ic_tool_palette, size = 36)
                     Column(Modifier.weight(1f)) {
                         Text("Appearance", fontWeight = FontWeight.Bold)
                         Text("Theme — ${AppThemeState.modeName}", color = FinderMuted, fontSize = 12.sp)

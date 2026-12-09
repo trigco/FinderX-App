@@ -78,6 +78,8 @@ import org.json.JSONObject
 @Composable
 internal fun DnsTestNative() {
     val api = rememberApi()
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("example.com") }
     var qtype by remember { mutableStateOf("A") }
@@ -94,6 +96,10 @@ internal fun DnsTestNative() {
     var dotPresets by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
     var compareBusy by remember { mutableStateOf(false) }
     var compareRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var compareIdentical by remember { mutableStateOf(false) }
+    var selUdp by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selDoh by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selDot by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     LaunchedEffect(Unit) {
         val p = api("dns_presets", emptyArray())
@@ -102,7 +108,7 @@ internal fun DnsTestNative() {
                 val arr = p.optJSONArray(key) ?: return emptyList()
                 return (0 until arr.length()).map {
                     val o = arr.getJSONObject(it)
-                    o.optString("name") to o.optString(field)
+                    o.optString("short").ifBlank { o.optString("name") } to o.optString(field)
                 }
             }
             udpPresets = pairs("udp", "ip")
@@ -111,7 +117,7 @@ internal fun DnsTestNative() {
             if (darr != null) {
                 dotPresets = (0 until darr.length()).map {
                     val o = darr.getJSONObject(it)
-                    Triple(o.optString("name"), o.optString("ip"), o.optString("host"))
+                    Triple(o.optString("short").ifBlank { o.optString("name") }, o.optString("ip"), o.optString("host"))
                 }
             }
         }
@@ -151,33 +157,36 @@ internal fun DnsTestNative() {
                 }
                 when (transport) {
                     "UDP" -> if (udpPresets.isNotEmpty()) {
-                        Text("Public DNS — ${udpPresets.size} presets, one tap", color = NxMuted, fontSize = 12.sp)
-                        FlowChips(
-                            udpPresets.map { it.first },
-                            udpPresets.filter { it.second == resolverIp }.map { it.first }.toSet(),
-                        ) { picked ->
-                            resolverIp = udpPresets.firstOrNull { it.first == picked.first() }?.second ?: resolverIp
+                        Text("Public DNS — tap to select, compare runs the ticked ones", color = NxMuted, fontSize = 12.sp)
+                        FlowChips(udpPresets.map { it.first }, selUdp, multi = true) { picked ->
+                            val newly = picked.firstOrNull { it !in selUdp }
+                            selUdp = picked
+                            if (newly != null) {
+                                resolverIp = udpPresets.firstOrNull { it.first == newly }?.second ?: resolverIp
+                            }
                         }
                     }
                     "DoH" -> if (dohPresets.isNotEmpty()) {
-                        Text("DoH providers — one tap", color = NxMuted, fontSize = 12.sp)
-                        FlowChips(
-                            dohPresets.map { it.first },
-                            dohPresets.filter { it.second == dohUrl }.map { it.first }.toSet(),
-                        ) { picked ->
-                            dohUrl = dohPresets.firstOrNull { it.first == picked.first() }?.second ?: dohUrl
+                        Text("DoH providers — tap to select", color = NxMuted, fontSize = 12.sp)
+                        FlowChips(dohPresets.map { it.first }, selDoh, multi = true) { picked ->
+                            val newly = picked.firstOrNull { it !in selDoh }
+                            selDoh = picked
+                            if (newly != null) {
+                                dohUrl = dohPresets.firstOrNull { it.first == newly }?.second ?: dohUrl
+                            }
                         }
                     }
                     else -> if (dotPresets.isNotEmpty()) {
-                        Text("DoT providers — one tap", color = NxMuted, fontSize = 12.sp)
-                        FlowChips(
-                            dotPresets.map { it.first },
-                            dotPresets.filter { it.third == dotHost }.map { it.first }.toSet(),
-                        ) { picked ->
-                            val t = dotPresets.firstOrNull { it.first == picked.first() }
-                            if (t != null) {
-                                dotIp = t.second
-                                dotHost = t.third
+                        Text("DoT providers — tap to select", color = NxMuted, fontSize = 12.sp)
+                        FlowChips(dotPresets.map { it.first }, selDot, multi = true) { picked ->
+                            val newly = picked.firstOrNull { it !in selDot }
+                            selDot = picked
+                            if (newly != null) {
+                                val t = dotPresets.firstOrNull { it.first == newly }
+                                if (t != null) {
+                                    dotIp = t.second
+                                    dotHost = t.third
+                                }
                             }
                         }
                     }
@@ -201,17 +210,27 @@ internal fun DnsTestNative() {
                 ) { Text("Run test", fontWeight = FontWeight.Bold) }
                 BusyRow(busy)
                 ErrorCard(error)
+                val selForTransport = when (transport) {
+                    "UDP" -> selUdp
+                    "DoH" -> selDoh
+                    else -> selDot
+                }
                 OutlinedButton(
                     onClick = {
-                        compareBusy = true; compareRows = emptyList(); error = null
+                        compareBusy = true; compareRows = emptyList(); compareIdentical = false; error = null
                         scope.launch {
-                            val res = api("dns_test_all", arrayOf(name, qtype, transport.lowercase()))
+                            val only = selForTransport
+                                .map { it.removeSuffix(" 2") }
+                                .distinct()
+                                .joinToString(",")
+                            val res = api("dns_test_all", arrayOf(name, qtype, transport.lowercase(), only))
                             compareBusy = false
                             if (res.optBoolean("ok")) {
                                 val arr = res.optJSONArray("rows")
                                 if (arr != null) {
                                     compareRows = (0 until arr.length()).map { arr.getJSONObject(it) }
                                 }
+                                compareIdentical = res.optBoolean("identical_answers")
                             } else {
                                 error = res.optString("error", "compare failed")
                             }
@@ -219,14 +238,26 @@ internal fun DnsTestNative() {
                     },
                     enabled = !compareBusy && name.isNotBlank(),
                     shape = RoundedCornerShape(50),
-                ) { Text("Compare all ${transport.uppercase()} resolvers", fontWeight = FontWeight.Bold) }
+                ) {
+                    Text(
+                        if (selForTransport.size >= 2) "Compare selected (${selForTransport.size}) ${transport.uppercase()} resolvers"
+                        else "Compare all ${transport.uppercase()} resolvers",
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 if (compareBusy) Text("Asking every resolver…", color = NxMuted, fontSize = 12.sp)
             }
         }
         if (compareRows.isNotEmpty()) {
             item {
                 FxCard {
-                    Text("Compare all — ${compareRows.size} resolvers", fontWeight = FontWeight.Bold)
+                    Text("Compare — ${compareRows.size} resolvers", fontWeight = FontWeight.Bold)
+                    if (compareIdentical) {
+                        Text(
+                            "Every resolver returned identical answers. That almost never happens naturally — your ISP is likely intercepting DNS queries and answering them itself (many ISPs only truly allow one resolver, e.g. Google). Treat these NOERRORs with care: they may not come from the resolver shown.",
+                            color = NxAmber, fontSize = 12.sp,
+                        )
+                    }
                     compareRows.forEach { row ->
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -240,9 +271,14 @@ internal fun DnsTestNative() {
                             }
                             val vals = row.optJSONArray("values")
                             if (vals != null && vals.length() > 0) {
+                                val joined = (0 until vals.length()).joinToString(", ") { vals.optString(it) }
                                 Text(
-                                    (0 until vals.length()).joinToString(", ") { vals.optString(it) },
+                                    joined,
                                     color = NxMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.clickable {
+                                        clipboard.setText(AnnotatedString(joined))
+                                        toastCopied(ctx)
+                                    },
                                 )
                             }
                             if (row.optString("error").isNotBlank()) {
@@ -261,11 +297,16 @@ internal fun DnsTestNative() {
                     Kv("Time", "%.0f ms".format(res.optDouble("ms", 0.0)))
                     val values = res.optJSONArray("values")
                     if (values != null && values.length() > 0) {
-                        Text("Answers", color = NxMuted, fontSize = 12.sp)
+                        Text("Answers — tap to copy", color = NxMuted, fontSize = 12.sp)
                         for (i in 0 until values.length()) {
+                            val v = values.optString(i)
                             Text(
-                                values.optString(i),
+                                v,
                                 fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                                modifier = Modifier.clickable {
+                                    clipboard.setText(AnnotatedString(v))
+                                    toastCopied(ctx)
+                                },
                             )
                         }
                     } else {

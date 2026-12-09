@@ -39,6 +39,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -132,12 +134,12 @@ val ALL_TOOLS = listOf(
     ToolDef("scan", "Network Scanner", "IP · CIDR · range · wildcard · domain", true, R.drawable.ic_tool_scan),
     ToolDef("import", "Import & Scan File", "TXT / JSON / CSV / XLSX targets", true, R.drawable.ic_tool_import),
     ToolDef("scan", "Wildcard Range Scan", "e.g. 104.42.1xx.2xx", true, R.drawable.ic_tool_wildcard),
-    ToolDef("providercidr", "Provider CIDR Ranges", "Scan a provider's official ranges", true, R.drawable.ic_tool_provider),
+    ToolDef("providercidr", "Provider CIDR Ranges", "Scan a provider's official ranges", true, R.drawable.ic_tool_ranges),
     ToolDef("response", "Response Analyzer Pro", "One-shot HTTP/HTTPS check", true, R.drawable.ic_tool_response),
     ToolDef("cdn", "CDN / Content Delivery", "Find the CDN behind a site", true, R.drawable.ic_tool_cdn),
     ToolDef("reverse", "Reverse IP / Domain Lookup", "Co-hosted domains on an IP", true, R.drawable.ic_tool_reverse),
     ToolDef("ports", "Port Scanner", "TCP / UDP port checks", true, R.drawable.ic_tool_ports),
-    ToolDef("dnslookup", "DNS Lookup Pro", "All record types + DNSSEC", true, R.drawable.ic_tool_dns),
+    ToolDef("dnslookup", "DNS Lookup Pro", "All record types + DNSSEC", true, R.drawable.ic_tool_dnslookup),
     ToolDef("whois", "WHOIS Pro", "RDAP · ASN · geo · PTR", true, R.drawable.ic_tool_whois),
     ToolDef("subdomains", "Subdomain Finder", "Passive sources + brute force", true, R.drawable.ic_tool_subdomains),
     ToolDef("dosu", "Dosu — Deep Keyword Finder", "Hosts matching a keyword", true, R.drawable.ic_tool_dosu),
@@ -145,10 +147,10 @@ val ALL_TOOLS = listOf(
     ToolDef("providers", "Provider CIDR Database", "External provider intelligence", true, R.drawable.ic_tool_provider),
     ToolDef("history", "Scan History", "Everything you ran, newest first", true, R.drawable.ic_tool_history),
     ToolDef("appsettings", "Settings", "App + engine settings", true, R.drawable.ic_nav_settings),
-    ToolDef("dnstest", "DNS Resolver Pro", "UDP / DoH / DoT resolver tests", true, R.drawable.ic_tool_dnstest),
+    ToolDef("dnstest", "DNS Resolver Pro", "UDP / DoH / DoT resolver tests", true, R.drawable.ic_tool_resolver),
     ToolDef("saved", "Saved Scans", "Resume checkpoints", true, R.drawable.ic_tool_saved),
     ToolDef("rules", "Custom CDN / Provider Rules", "Your own detection rules", true, R.drawable.ic_tool_rules),
-    ToolDef("providers", "External Provider DB", "Lookup + provider list", true, R.drawable.ic_tool_provider),
+    ToolDef("providers", "External Provider DB", "Lookup + provider list", true, R.drawable.ic_tool_extdb),
 )
 
 /** Leading tool icon in a tonal tile — the visual anchor of every row. */
@@ -194,26 +196,50 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
                         color = NxMuted, fontSize = 13.sp,
                     )
                 }
-                TextButton(onClick = {
-                    gridLayout = !gridLayout
-                    ctx.getSharedPreferences("finderx_ui", android.content.Context.MODE_PRIVATE)
-                        .edit()
-                        .putString("tools_layout", if (gridLayout) "grid" else "list")
-                        .apply()
-                }) { Text(if (gridLayout) "List view" else "Grid view", color = NxGreen, fontWeight = FontWeight.Bold) }
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(NxSurfaceHi)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(true to R.drawable.ic_view_grid, false to R.drawable.ic_view_list).forEach { (grid, icon) ->
+                        val active = gridLayout == grid
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) NxGreen else Color.Transparent)
+                                .clickable {
+                                    gridLayout = grid
+                                    ctx.getSharedPreferences("finderx_ui", android.content.Context.MODE_PRIVATE)
+                                        .edit()
+                                        .putString("tools_layout", if (grid) "grid" else "list")
+                                        .apply()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painterResource(icon), contentDescription = null,
+                                tint = if (active) Color.Black else NxMuted,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(4.dp))
         }
         if (gridLayout) {
             items(ALL_TOOLS.chunked(2)) { rowTools ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.animateItem(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     rowTools.forEach { tool ->
                         Card(
                             colors = CardDefaults.cardColors(containerColor = NxSurface),
-                            shape = RoundedCornerShape(18.dp),
-                            border = BorderStroke(1.dp, NxBorder),
+                            shape = RoundedCornerShape(24.dp),
                             modifier = Modifier
                                 .weight(1f)
+                                .height(172.dp)
                                 .clickable { onOpen(tool) },
                         ) {
                             Column(
@@ -221,7 +247,7 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 ToolIcon(tool.icon)
-                                Text(tool.title, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                                Text(tool.title, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 2)
                                 Text(tool.sub, color = NxMuted, fontSize = 11.sp, maxLines = 2)
                             }
                         }
@@ -233,9 +259,9 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
         items(ALL_TOOLS) { tool ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = NxSurface),
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, NxBorder),
+                shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
+                    .animateItem()
                     .fillMaxWidth()
                     .clickable { onOpen(tool) },
             ) {
@@ -350,7 +376,6 @@ internal fun FxCard(content: @Composable ColumnScope.() -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = NxSurface),
         shape = RoundedCornerShape(28.dp),
-        border = BorderStroke(1.dp, NxBorder),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -541,7 +566,7 @@ internal fun formatEta(totalSec: Int): String = when {
     else -> "${totalSec}s"
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ScanNative() {
     val api = rememberApi()
@@ -786,9 +811,10 @@ private fun ScanNative() {
                         animationSpec = tween(450),
                         label = "scanProgress",
                     )
-                    LinearProgressIndicator(
+                    LinearWavyProgressIndicator(
                         progress = { animatedProgress },
                         color = NxGreen,
+                        trackColor = NxSurfaceHi,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
