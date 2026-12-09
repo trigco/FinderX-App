@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Unpack protected engine
+        run: base64 -d app/src/main/assets/finderx.py.enc.b64 > app/src/main/assets/finderx.py.enc
       - name: Restore signing keystore
         run: base64 -d keystore/finderx-release.jks > "$RUNNER_TEMP/finderx-release.jks"
       - name: Build debug APKs (per ABI)
