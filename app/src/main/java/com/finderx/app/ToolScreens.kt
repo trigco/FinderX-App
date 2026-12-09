@@ -81,7 +81,7 @@ internal fun DnsTestNative() {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("example.com") }
+    var name by remember { mutableStateOf("google.com") }
     var qtype by remember { mutableStateOf("A") }
     var transport by remember { mutableStateOf("UDP") }
     var resolverIp by remember { mutableStateOf("") }
@@ -214,7 +214,7 @@ internal fun DnsTestNative() {
                 FxField(
                     value = name, onValueChange = { name = it },
                     label = "Domain to look up", singleLine = true,
-                    placeholder = "example.com",
+                    placeholder = "google.com",
                     modifier = Modifier.fillMaxWidth(),
                 )
                 FlowChips(listOf("A", "AAAA", "CNAME", "MX", "NS", "TXT", "PTR"), setOf(qtype)) { qtype = it.first() }
