@@ -1,1 +1,85 @@
-cGx1Z2lucyB7CiAgICBpZCgiY29tLmFuZHJvaWQuYXBwbGljYXRpb24iKQogICAgaWQoIm9yZy5qZXRicmFpbnMua290bGluLmFuZHJvaWQiKQogICAgaWQoIm9yZy5qZXRicmFpbnMua290bGluLnBsdWdpbi5jb21wb3NlIikKICAgIGlkKCJjb20uY2hhcXVvLnB5dGhvbiIpCn0KCmFuZHJvaWQgewogICAgbmFtZXNwYWNlID0gImNvbS5maW5kZXJ4LmFwcCIKICAgIGNvbXBpbGVTZGsgPSAzNgoKICAgIGRlZmF1bHRDb25maWcgewogICAgICAgIGFwcGxpY2F0aW9uSWQgPSAiY29tLmZpbmRlcnguYXBwIgogICAgICAgIG1pblNkayA9IDI2CiAgICAgICAgdGFyZ2V0U2RrID0gMzUKICAgICAgICB2ZXJzaW9uQ29kZSA9IDgKICAgICAgICB2ZXJzaW9uTmFtZSA9ICI2LjAuMzkiCgogICAgfQoKICAgIC8vIFBlci1BQkkgQVBLcyB2aWEgZmxhdm9ycywgbm90IEFCSSBzcGxpdHM6IEFHUCBmb3JiaWRzIHNwbGl0cwogICAgLy8gdG9nZXRoZXIgd2l0aCBuZGsuYWJpRmlsdGVycywgYW5kIENoYXF1b3B5IHJlcXVpcmVzIGFiaUZpbHRlcnMuCiAgICBmbGF2b3JEaW1lbnNpb25zICs9ICJhYmkiCgogICAgcHJvZHVjdEZsYXZvcnMgewogICAgICAgIGNyZWF0ZSgiYXJtNjQiKSB7CiAgICAgICAgICAgIGRpbWVuc2lvbiA9ICJhYmkiCiAgICAgICAgICAgIG5kayB7CiAgICAgICAgICAgICAgICBhYmlGaWx0ZXJzICs9IGxpc3RPZigiYXJtNjQtdjhhIikKICAgICAgICAgICAgfQogICAgICAgIH0KICAgICAgICBjcmVhdGUoImFybTMyIikgewogICAgICAgICAgICBkaW1lbnNpb24gPSAiYWJpIgogICAgICAgICAgICBuZGsgewogICAgICAgICAgICAgICAgYWJpRmlsdGVycyArPSBsaXN0T2YoImFybWVhYmktdjdhIikKICAgICAgICAgICAgfQogICAgICAgIH0KICAgIH0KCiAgICBidWlsZFR5cGVzIHsKICAgICAgICByZWxlYXNlIHsKICAgICAgICAgICAgaXNNaW5pZnlFbmFibGVkID0gZmFsc2UKICAgICAgICB9CiAgICB9CgogICAgYnVpbGRGZWF0dXJlcyB7CiAgICAgICAgY29tcG9zZSA9IHRydWUKICAgIH0KCiAgICBjb21waWxlT3B0aW9ucyB7CiAgICAgICAgc291cmNlQ29tcGF0aWJpbGl0eSA9IEphdmFWZXJzaW9uLlZFUlNJT05fMTcKICAgICAgICB0YXJnZXRDb21wYXRpYmlsaXR5ID0gSmF2YVZlcnNpb24uVkVSU0lPTl8xNwogICAgfQogICAga290bGluIHsKICAgICAgICBjb21waWxlck9wdGlvbnMgewogICAgICAgICAgICBqdm1UYXJnZXQuc2V0KG9yZy5qZXRicmFpbnMua290bGluLmdyYWRsZS5kc2wuSnZtVGFyZ2V0LkpWTV8xNykKICAgICAgICB9CiAgICB9Cn0KCi8vIENoYXF1b3B5IDE3IERTTDogc2V0dGluZ3MgbGl2ZSBpbiB0aGUgdG9wLWxldmVsIGNoYXF1b3B5IGJsb2NrLgovLyBQeXRob24gMy4xMSBpcyBkZWxpYmVyYXRlOiAzLjEyKyBpcyA2NC1iaXQgb25seSBpbiBDaGFxdW9weSwgYW5kCi8vIGFybWVhYmktdjdhIChvbGRlciAzMi1iaXQgcGhvbmVzKSBuZWVkcyAzLjExLiBUaGUgRmluZGVyWCBlbmdpbmUKLy8gcGFzc2VzIGl0cyBmdWxsIHNlbGYtdGVzdCBzdWl0ZSBvbiAzLjExLgpjaGFxdW9weSB7CiAgICBkZWZhdWx0Q29uZmlnIHsKICAgICAgICB2ZXJzaW9uID0gIjMuMTEiCiAgICAgICAgcGlwIHsKICAgICAgICAgICAgaW5zdGFsbCgicmVxdWVzdHM9PTIuMzIuNCIpCiAgICAgICAgICAgIGluc3RhbGwoIm9wZW5weXhsPT0zLjEuNSIpCiAgICAgICAgICAgIGluc3RhbGwoIlB5U29ja3M9PTEuNy4xIikKICAgICAgICB9CiAgICB9Cn0KCmRlcGVuZGVuY2llcyB7CiAgICBpbXBsZW1lbnRhdGlvbihwbGF0Zm9ybSgiYW5kcm9pZHguY29tcG9zZTpjb21wb3NlLWJvbToyMDI1LjEwLjAwIikpCiAgICBpbXBsZW1lbnRhdGlvbigiYW5kcm9pZHguYWN0aXZpdHk6YWN0aXZpdHktY29tcG9zZToxLjExLjAiKQogICAgaW1wbGVtZW50YXRpb24oImFuZHJvaWR4LmNvbXBvc2UubWF0ZXJpYWwzOm1hdGVyaWFsMyIpCiAgICBpbXBsZW1lbnRhdGlvbigiYW5kcm9pZHguY29tcG9zZS51aTp1aSIpCiAgICBpbXBsZW1lbnRhdGlvbigiYW5kcm9pZHguY29tcG9zZS51aTp1aS10b29saW5nLXByZXZpZXciKQogICAgaW1wbGVtZW50YXRpb24oImFuZHJvaWR4LmNvcmU6Y29yZS1rdHg6MS4xNy4wIikKICAgIGltcGxlbWVudGF0aW9uKCJhbmRyb2lkeC5kb2N1bWVudGZpbGU6ZG9jdW1lbnRmaWxlOjEuMC4xIikKICAgIGltcGxlbWVudGF0aW9uKCJhbmRyb2lkeC5saWZlY3ljbGU6bGlmZWN5Y2xlLXJ1bnRpbWUta3R4OjIuOS40IikKfQo=
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.chaquo.python")
+}
+
+android {
+    namespace = "com.finderx.app"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.finderx.app"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 8
+        versionName = "6.0.39"
+
+    }
+
+    // Per-ABI APKs via flavors, not ABI splits: AGP forbids splits
+    // together with ndk.abiFilters, and Chaquopy requires abiFilters.
+    flavorDimensions += "abi"
+
+    productFlavors {
+        create("arm64") {
+            dimension = "abi"
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
+        }
+        create("arm32") {
+            dimension = "abi"
+            ndk {
+                abiFilters += listOf("armeabi-v7a")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
+    }
+}
+
+// Chaquopy 17 DSL: settings live in the top-level chaquopy block.
+// Python 3.11 is deliberate: 3.12+ is 64-bit only in Chaquopy, and
+// armeabi-v7a (older 32-bit phones) needs 3.11. The FinderX engine
+// passes its full self-test suite on 3.11.
+chaquopy {
+    defaultConfig {
+        version = "3.11"
+        pip {
+            install("requests==2.32.4")
+            install("openpyxl==3.1.5")
+            install("PySocks==1.7.1")
+        }
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.10.00"))
+    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
+}
