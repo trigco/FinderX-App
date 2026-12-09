@@ -9,6 +9,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
@@ -699,7 +700,6 @@ private fun ScanNative() {
 
 // ------------------------------------------------------------------ DNS test
 
-@Composable
 
 // ------------------------------------------------------------------ DNS lookup
 
@@ -783,14 +783,11 @@ private fun DnsLookupNative() {
 
 // ------------------------------------------------------------------ WHOIS
 
-@Composable
 
 // ------------------------------------------------------------------ response
 
-@Composable
 
 /** Simple wrapping chip row used by the method picker. */
-@Composable
 @Composable
 internal fun FlowChips(
     options: List<String>,
@@ -1204,19 +1201,15 @@ private fun PortScanNative() {
 
 // ------------------------------------------------------------------ reverse lookup
 
-@Composable
 
 // ------------------------------------------------------------------ CDN finder
 
-@Composable
 
 // ------------------------------------------------------------------ sync ranges
 
-@Composable
 
 // ------------------------------------------------------------------ subdomains / Dosu
 
-@Composable
 
 // ------------------------------------------------------------------ saved scans
 
@@ -1295,11 +1288,9 @@ private fun SavedNative(onResume: () -> Unit) {
 
 // ------------------------------------------------------------------ custom rules
 
-@Composable
 
 // ------------------------------------------------------------------ engine settings
 
-@Composable
 
 // ------------------------------------------------------------------ history
 
