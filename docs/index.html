@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>FinderX — Network Recon for Android</title>
 <meta name="description" content="FinderX is a premium network reconnaissance app for Android: fast IP & CIDR scanning, DNS Resolver Pro, CDN & provider intelligence, response checking and more.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%232EEA8C' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Ccircle cx='12' cy='12' r='4.3'/%3E%3Cpath d='M12 12.7v-1.4M12 1.2v2.2M12 20.6v2.2M1.2 12h2.2M20.6 12h2.2'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
@@ -133,7 +133,7 @@
         <h3>FinderX for modern phones</h3>
         <p>For almost every phone from the last several years — Samsung, Xiaomi, Vivo, Oppo, Pixel and more.</p>
         <div class="meta"><span>SIZE <b>≈ 33 MB</b></span><span>BUILD <b class="buildNum">—</b></span></div>
-        <a class="btn" href="https://github.com/trigco/FinderX-App/releases/latest/download/app-arm64-debug.apk">
+        <a class="btn" href="/download/arm64">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10.8M12 14.8l-4.2-4.2M12 14.8l4.2-4.2M4.5 19.5h15"/></svg>
           Download APK
         </a>
@@ -143,7 +143,7 @@
         <h3>FinderX for older phones</h3>
         <p>For older or budget devices with a 32-bit processor. Same engine, same features — built for legacy hardware.</p>
         <div class="meta"><span>SIZE <b>≈ 28 MB</b></span><span>BUILD <b class="buildNum">—</b></span></div>
-        <a class="btn" href="https://github.com/trigco/FinderX-App/releases/latest/download/app-arm32-debug.apk">
+        <a class="btn" href="/download/arm32">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10.8M12 14.8l-4.2-4.2M12 14.8l4.2-4.2M4.5 19.5h15"/></svg>
           Download APK
         </a>
@@ -188,7 +188,7 @@
 
 <script>
   // Live version from the release feed the in-app updater uses.
-  fetch('https://github.com/trigco/FinderX-App/releases/latest/download/latest.json')
+  fetch('/latest.json')
     .then(r => r.json())
     .then(j => {
       if (j.versionName) document.getElementById('navVersion').textContent = j.versionName;
