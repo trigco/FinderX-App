@@ -656,8 +656,8 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                 val tiles = listOf(
                     "Local IP" to localIp,
                     "Gateway" to (snap.gateways.firstOrNull() ?: "—"),
-                    "DNS" to snap.dnsServers.takeIf { it.isNotEmpty() }
-                        ?.joinToString("\n") ?: "Not visible",
+                    "DNS" to (snap.dnsServers.takeIf { it.isNotEmpty() }
+                        ?.joinToString("\n") ?: "Not visible"),
                     "Link speed" to buildString {
                         if (snap.downKbps > 0) append("↓ " + fmtSpeed(snap.downKbps))
                         if (snap.upKbps > 0) {

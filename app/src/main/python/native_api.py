@@ -639,6 +639,7 @@ class _NativeScan:
             try:
                 cur = getattr(self._local, "item", None)
                 if cur is not None:
+                    self._bumped.add(cur)
                     self.recent.appendleft({
                         "scheme": cur[1], "host": cur[0], "port": cur[2],
                         "kind": str(kind), "code": str(code),
@@ -648,6 +649,9 @@ class _NativeScan:
                 pass
 
         self.stats.bump = _bump_wrap
+        self._bumped = set()
+        self._items = []
+        self._abandoned = False
         self.pause_flag = threading.Event()
         self.resume_spec = None
         self.executor = None
@@ -662,6 +666,7 @@ class _NativeScan:
                 items.append((host, scheme, port))
         if self.skip_first:
             items = items[self.skip_first:]
+        self._items = items
 
         def work(item):
             while self.pause_flag.is_set() and not self.stop_flag.is_set():
@@ -683,7 +688,7 @@ class _NativeScan:
             # long stretch, abandon the hung checks and finish the scan
             # with what we have instead of spinning forever.
             from concurrent.futures import wait, FIRST_COMPLETED
-            idle_cap = max(30.0, float(fx.CFG.get("timeout", 5.0)) * 6)
+            idle_cap = max(60.0, float(fx.CFG.get("timeout", 5.0)) * 10)
             pending = set(futures)
             while pending and not self.stop_flag.is_set():
                 done_now, pending = wait(pending, timeout=idle_cap,
@@ -691,10 +696,27 @@ class _NativeScan:
                 if not done_now:
                     if self.pause_flag.is_set():
                         continue  # paused: no progress is expected
+                    self._abandoned = True
                     self.stop_flag.set()
                     break
         finally:
             self.executor.shutdown(wait=False)
+            if self._abandoned:
+                # Checks the watchdog gave up on must still be accounted:
+                # record each as a TIMEOUT error so progress reaches the
+                # total and the Responses tab shows what happened to them,
+                # instead of silently dropping the remainder of the scan.
+                for item in self._items:
+                    if item not in self._bumped:
+                        self._local.item = item
+                        try:
+                            self.stats.bump(
+                                "error",
+                                fx.scan_feed_line(item[1], item[0], "TIMEOUT",
+                                                  fx.C_DEAD, port=item[2]),
+                                None, "TIMEOUT")
+                        except Exception:  # noqa: BLE001
+                            pass
             self.sessions.close()
             self.finished = True
             _save_checkpoint(self)

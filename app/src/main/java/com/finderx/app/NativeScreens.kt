@@ -644,7 +644,16 @@ private fun ScanNative() {
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         while (true) {
-            val p = api("scan_poll", emptyArray())
+            // A transient bridge error must not kill the loop: the scan
+            // service's own poller can finish the scan (and post its
+            // notification) while this UI would otherwise freeze forever
+            // on a stale "running" frame.
+            val p = try {
+                api("scan_poll", emptyArray())
+            } catch (e: Exception) {
+                delay(900)
+                continue
+            }
             done = p.optInt("done"); total = p.optInt("total")
             hitsCount = p.optInt("hits_count"); errors = p.optInt("errors")
             paused = p.optBoolean("paused")
