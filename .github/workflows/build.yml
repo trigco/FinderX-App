@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -46,3 +48,12 @@ jobs:
           name: finderx-apk
           path: app/build/outputs/apk/**/debug/*.apk
           retention-days: 14
+
+      - name: Publish release (in-app updater)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts | head -1)
+          printf '{"versionCode": %s, "versionName": "FinderX build %s", "arm64": "app-arm64-debug.apk", "arm32": "app-arm32-debug.apk", "notes": "FinderX build %s - install over the current app, data stays."}' "$code" "$code" "$code" > latest.json
+          gh release delete "v$code" --yes --cleanup-tag || true
+          gh release create "v$code" app/build/outputs/apk/arm64/debug/app-arm64-debug.apk app/build/outputs/apk/arm32/debug/app-arm32-debug.apk latest.json --title "FinderX build $code" --notes "Automated build $code"
