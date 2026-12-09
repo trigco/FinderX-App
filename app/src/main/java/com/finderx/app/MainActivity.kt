@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -95,6 +96,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -455,31 +458,32 @@ private fun FinderApp() {
         )
     }
 
+    val haptics = LocalHapticFeedback.current
     Scaffold(
         containerColor = NxBg,
         bottomBar = {
             NavigationBar(containerColor = FinderSurface) {
                 NavigationBarItem(
                     selected = tab == Tab.Home,
-                    onClick = { tab = Tab.Home },
+                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); tab = Tab.Home },
                     icon = { Icon(painterResource(R.drawable.ic_nav_home), contentDescription = "Home") },
                     label = { Text("Home") },
                 )
                 NavigationBarItem(
                     selected = tab == Tab.Tools,
-                    onClick = { tab = Tab.Tools },
+                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); tab = Tab.Tools },
                     icon = { Icon(painterResource(R.drawable.ic_nav_grid), contentDescription = "Tools") },
                     label = { Text("Tools") },
                 )
                 NavigationBarItem(
                     selected = tab == Tab.Console,
-                    onClick = { tab = Tab.Console },
+                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); tab = Tab.Console },
                     icon = { Icon(painterResource(R.drawable.ic_nav_console), contentDescription = "Console") },
                     label = { Text("Console") },
                 )
                 NavigationBarItem(
                     selected = tab == Tab.Settings,
-                    onClick = { tab = Tab.Settings },
+                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); tab = Tab.Settings },
                     icon = { Icon(painterResource(R.drawable.ic_nav_settings), contentDescription = "Settings") },
                     label = { Text("Settings") },
                 )
@@ -548,6 +552,7 @@ private fun FinderApp() {
 @Composable
 private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     var engineVer by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         engineVer = try {
@@ -763,6 +768,7 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
             quickTools.chunked(2).forEach { rowTools ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     rowTools.forEach { tool ->
+                        val interaction = remember { MutableInteractionSource() }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = FinderSurface),
                             shape = RoundedCornerShape(18.dp),
@@ -770,7 +776,11 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                             modifier = Modifier
                                 .weight(1f)
                                 .height(78.dp)
-                                .clickable { onOpenTool(tool) },
+                                .pressScale(interaction)
+                                .clickable(interactionSource = interaction, indication = null) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenTool(tool)
+                                },
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 12.dp, vertical = 14.dp),

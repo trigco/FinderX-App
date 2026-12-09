@@ -58,6 +58,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -77,6 +79,7 @@ import org.json.JSONObject
 
 @Composable
 internal fun DnsTestNative() {
+    val haptics = LocalHapticFeedback.current
     val api = rememberApi()
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -150,6 +153,7 @@ internal fun DnsTestNative() {
                 )
                 Button(
                     onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         inspectBusy = true; inspectError = null; inspectRows = emptyList()
                         scope.launch {
                             try {
@@ -201,7 +205,7 @@ internal fun DnsTestNative() {
                 }
                 if (inspectRows.isNotEmpty()) {
                     Text(
-                        "Any DNS reply — even NXDOMAIN or REFUSED — means a live resolver is there. No reply means nothing answers on UDP 53.",
+                        "Any reply — even NXDOMAIN or REFUSED — means a live resolver. Silence means nothing answers on UDP 53.",
                         color = NxMuted, fontSize = 11.sp,
                     )
                 }
@@ -210,7 +214,7 @@ internal fun DnsTestNative() {
         item {
             FxCard {
                 FxCardTitle("Single lookup")
-                Text("One domain, one resolver — the fields below belong to this test only.", color = NxMuted, fontSize = 12.sp)
+                FxCaption("One domain, one resolver.")
                 FxField(
                     value = name, onValueChange = { name = it },
                     label = "Domain to look up", singleLine = true,
@@ -239,6 +243,7 @@ internal fun DnsTestNative() {
                 }
                 Button(
                     onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         busy = true; error = null; result = null
                         compareRows = emptyList(); compareIntercepted = 0
                         compareInterceptor = ""; compareIdentical = false
@@ -270,7 +275,7 @@ internal fun DnsTestNative() {
         item {
             FxCard {
                 FxCardTitle("Compare resolvers")
-                Text("Each ticked provider is asked at its own address. One tick also fills the Single lookup resolver field; two or more ticks leave that field blank, so it never pretends to be the whole selection.", color = NxMuted, fontSize = 12.sp)
+                FxCaption("Each ticked provider is asked at its own address. One tick fills the Single resolver field; more leave it blank.")
                 when (transport) {
                     "UDP" -> if (udpPresets.isNotEmpty()) {
                         Text("Public DNS — tick the ones Compare should ask", color = NxMuted, fontSize = 12.sp)
@@ -318,6 +323,7 @@ internal fun DnsTestNative() {
                 }
                 OutlinedButton(
                     onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         compareBusy = true; compareRows = emptyList(); compareIdentical = false
                         compareIntercepted = 0; compareInterceptor = ""; error = null; result = null
                         scope.launch {
@@ -355,7 +361,7 @@ internal fun DnsTestNative() {
                     FxCardTitle("Compare — ${compareRows.size} resolvers")
                     if (compareRows.all { it.optString("error").isNotBlank() }) {
                         Text(
-                            "Every resolver timed out on this network. This network appears to block outgoing DNS (UDP port 53) to outside resolvers — the queries never get an answer. The DoH tab runs over HTTPS and usually still works here; try comparing there.",
+                            "No resolver answered — this network seems to block outgoing UDP 53. The DoH tab runs over HTTPS and usually still works.",
                             color = NxAmber, fontSize = 12.sp,
                         )
                     }
@@ -366,7 +372,7 @@ internal fun DnsTestNative() {
                         )
                     } else if (compareIdentical) {
                         Text(
-                            "Every resolver returned identical answers. For CDN/anycast domains that can be genuine (the same IPs worldwide); if this domain is not CDN-fronted, it can also mean the ISP is answering for everyone.",
+                            "All resolvers returned the same answers — normal for CDN domains (same IPs worldwide).",
                             color = NxAmber, fontSize = 12.sp,
                         )
                     }

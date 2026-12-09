@@ -55,6 +55,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.composed
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -192,6 +200,18 @@ internal fun FxLabel(text: String, modifier: Modifier = Modifier, color: Color =
     Text(text.uppercase(), modifier, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
 }
 
+/** Soft press: the surface dips a breath and springs back - the calm,
+ *  physical feel of the big apps, instead of a hard ripple flash. */
+internal fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier = composed {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
+        label = "pressScale",
+    )
+    graphicsLayer { scaleX = scale; scaleY = scale }
+}
+
 val NxGreen: Color get() = AppThemeState.accent
 internal val NxInk: Color get() = AppThemeState.text
 internal val NxOnAccent: Color get() = AppThemeState.onAccent
@@ -253,6 +273,7 @@ fun ToolIcon(icon: Int, size: Int = 42) {
 
 @Composable
 fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
+    val haptics = LocalHapticFeedback.current
     val ctx = LocalContext.current
     var gridLayout by remember {
         mutableStateOf(
@@ -300,7 +321,7 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
                         ) {
                             Icon(
                                 painterResource(icon), contentDescription = null,
-                                tint = if (active) Color.Black else NxMuted,
+                                tint = if (active) NxOnAccent else NxMuted,
                                 modifier = Modifier.size(19.dp),
                             )
                         }
@@ -313,13 +334,18 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
             items(ALL_TOOLS.chunked(2)) { rowTools ->
                 Row(Modifier.animateItem(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     rowTools.forEach { tool ->
+                        val interaction = remember { MutableInteractionSource() }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = NxSurface),
                             shape = RoundedCornerShape(24.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(172.dp)
-                                .clickable { onOpen(tool) },
+                                .pressScale(interaction)
+                                .clickable(interactionSource = interaction, indication = null) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpen(tool)
+                                },
                         ) {
                             Column(
                                 Modifier.padding(14.dp),
@@ -342,7 +368,10 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
                 modifier = Modifier
                     .animateItem()
                     .fillMaxWidth()
-                    .clickable { onOpen(tool) },
+                    .clickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpen(tool)
+                    },
             ) {
                 Row(
                     Modifier
@@ -1197,18 +1226,24 @@ internal fun FlowChips(
     // FlowRow, not fixed chunked rows: a fixed 5-per-row grid squeezed
     // chips into letter-by-letter columns on narrow phones (his OPENDNS
     // screenshot). Chips now keep their natural width and wrap whole.
+    val haptics = LocalHapticFeedback.current
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { opt ->
             val isSel = opt in selected
+            val interaction = remember { MutableInteractionSource() }
+            val chipBg by animateColorAsState(if (isSel) NxGreen else NxSurfaceHi, label = "chipBg")
+            val chipBorder by animateColorAsState(if (isSel) NxGreen else NxBorder, label = "chipBorder")
             Box(
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(if (isSel) NxGreen else NxSurfaceHi)
-                    .border(1.dp, if (isSel) NxGreen else NxBorder, RoundedCornerShape(50))
-                    .clickable {
+                    .background(chipBg)
+                    .border(1.dp, chipBorder, RoundedCornerShape(50))
+                    .pressScale(interaction)
+                    .clickable(interactionSource = interaction, indication = null) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onPick(
                             if (multi) {
                                 if (isSel) selected - opt else selected + opt
@@ -1223,7 +1258,7 @@ internal fun FlowChips(
                     opt.uppercase(),
                     fontSize = 12.sp,
                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSel) Color.Black else Color(0xFFE6E6E6),
+                    color = if (isSel) NxOnAccent else NxInk,
                     maxLines = 1,
                 )
             }
