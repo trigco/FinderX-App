@@ -267,6 +267,7 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
                 }
             }
         }
+        }
     }
 }
 
@@ -1031,7 +1032,6 @@ private fun DnsLookupNative() {
                     }
                 }
             }
-        }
         }
     }
 }
