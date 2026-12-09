@@ -830,6 +830,26 @@ def scan_export(fmt):
         return _err(exc)
 
 
+def _eta_seconds(scan):
+    """Estimated seconds left in the running scan, from the live rate.
+    None until the rate settles (or while paused — the clock stretches)."""
+    try:
+        st = scan.stats
+        done_now = scan.skip_first + st.done
+        left = st.total - done_now
+        if left <= 0 or st.done <= 0 or scan.pause_flag.is_set():
+            return None
+        elapsed = time.time() - scan.started
+        if elapsed < 4:
+            return None
+        rate = st.done / elapsed
+        if rate <= 0:
+            return None
+        return round(left / rate)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def scan_poll():
     try:
         scan = _scan
@@ -857,6 +877,7 @@ def scan_poll():
             "redirect_targets": dict(st.redirect_targets.most_common(5)),
             "feed": feed,
             "elapsed": round(time.time() - scan.started, 1),
+            "eta_seconds": _eta_seconds(scan),
             "hits": hits[-300:],
         })
     except Exception as exc:  # noqa: BLE001

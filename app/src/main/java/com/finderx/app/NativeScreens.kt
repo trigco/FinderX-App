@@ -534,6 +534,12 @@ internal fun rememberApi(): (suspend (String, Array<out Any>) -> JSONObject) {
 internal val PROTOCOLS = listOf("http", "https", "ws", "wss", "udp", "ping", "dns", "doh", "dot")
 
 @Composable
+internal fun formatEta(totalSec: Int): String = when {
+    totalSec >= 3600 -> "${totalSec / 3600}h ${(totalSec % 3600) / 60}m"
+    totalSec >= 60 -> "${totalSec / 60}m ${totalSec % 60}s"
+    else -> "${totalSec}s"
+}
+
 private fun ScanNative() {
     val api = rememberApi()
     val ctx = LocalContext.current
@@ -562,6 +568,7 @@ private fun ScanNative() {
     var feed by remember { mutableStateOf<List<String>>(emptyList()) }
     var redirectSummary by remember { mutableStateOf("") }
     var checkpoint by remember { mutableStateOf<JSONObject?>(null) }
+    var etaSec by remember { mutableStateOf(-1) }
 
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
@@ -581,6 +588,7 @@ private fun ScanNative() {
                 "$key (${rt.optInt(key)}×)"
             } else ""
             elapsed = p.optDouble("elapsed", 0.0)
+            etaSec = if (p.isNull("eta_seconds")) -1 else p.optInt("eta_seconds", -1)
             val arr = p.optJSONArray("hits")
             if (arr != null) hits = (0 until arr.length()).map { arr.getJSONObject(it) }.reversed()
             if (!p.optBoolean("running")) {
@@ -754,7 +762,8 @@ private fun ScanNative() {
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        "$done / $total checks · $hitsCount hits · $errors errors · ${elapsed}s",
+                        "$done / $total checks · $hitsCount hits · $errors errors · ${elapsed}s" +
+                            if (etaSec > 0) " · ~${formatEta(etaSec)} left" else "",
                         color = NxMuted, fontSize = 12.sp,
                     )
                     if (running && done == 0) {
