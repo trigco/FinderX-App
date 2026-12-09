@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -95,7 +96,7 @@ val ALL_TOOLS = listOf(
     ToolDef("whois", "WHOIS Pro", "RDAP · ASN · geo · PTR", true, R.drawable.ic_tool_whois),
     ToolDef("subdomains", "Subdomain Finder", "Passive sources + brute force", true, R.drawable.ic_tool_subdomains),
     ToolDef("dosu", "Dosu — Deep Keyword Finder", "Hosts matching a keyword", true, R.drawable.ic_tool_dosu),
-    ToolDef("sync", "Sync Provider CIDRs", "Refresh built-in provider ranges", false, R.drawable.ic_tool_sync),
+    ToolDef("sync", "Sync Provider CIDRs", "Refresh built-in provider ranges", true, R.drawable.ic_tool_sync),
     ToolDef("providers", "Provider CIDR Database", "External provider intelligence", true, R.drawable.ic_tool_provider),
     ToolDef("history", "Scan History", "Everything you ran, newest first", true, R.drawable.ic_tool_history),
     ToolDef("appsettings", "Settings", "App + engine settings", true, R.drawable.ic_nav_settings),
@@ -224,6 +225,7 @@ fun NativeToolScreen(
             "saved" -> SavedNative(onResume = openScanner)
             "rules" -> RulesNative()
             "appsettings" -> EngineSettingsNative()
+            "sync" -> SyncNative()
             else -> PlaceholderNative(onOpenConsole)
         }
     }
@@ -324,7 +326,7 @@ private fun ErrorCard(error: String?) {
 }
 
 @Composable
-private fun BusyRow(busy: Boolean, label: String = "Working") {
+private fun BusyRow(busy: Boolean, label: String = "Working", onCancel: (() -> Unit)? = null) {
     if (busy) {
         var seconds by remember { mutableStateOf(0) }
         LaunchedEffect(busy) {
@@ -341,8 +343,34 @@ private fun BusyRow(busy: Boolean, label: String = "Working") {
                     .fillMaxWidth()
                     .height(3.dp),
             )
-            Text("$label… ${seconds}s", color = NxMuted, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("$label… ${seconds}s", color = NxMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                if (onCancel != null) {
+                    TextButton(onClick = onCancel) { Text("Cancel", color = NxRed, fontSize = 12.sp) }
+                }
+            }
         }
+    }
+}
+
+/** Writes a text file into the app's export folder and opens the share sheet. */
+private fun shareTextFile(ctx: Context, name: String, text: String) {
+    try {
+        val dir = File(ctx.filesDir, "finderx/exports").apply { mkdirs() }
+        val file = File(dir, name)
+        file.writeText(text)
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            ctx, ctx.packageName + ".files", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(
+            Intent.createChooser(intent, name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: Exception) {
+        android.widget.Toast.makeText(ctx, "Export failed: ${e.message}",
+            android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -898,6 +926,7 @@ private fun ResponseNative() {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<JSONObject?>(null) }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     LazyColumn(
         Modifier
@@ -919,7 +948,7 @@ private fun ResponseNative() {
                     OutlinedTextField(
                         value = port, onValueChange = { port = it.filter { c -> c.isDigit() } },
                         label = { Text("Port") }, singleLine = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.width(120.dp),
                     )
                 }
                 Text("Method", color = NxMuted, fontSize = 12.sp)
@@ -936,7 +965,7 @@ private fun ResponseNative() {
                 Button(
                     onClick = {
                         busy = true; error = null; result = null
-                        scope.launch {
+                        job = scope.launch {
                             val clean = host.trim().substringAfter("://").substringBefore("/")
                             val res = api(
                                 "response_check",
@@ -951,7 +980,9 @@ private fun ResponseNative() {
                     colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
                     shape = RoundedCornerShape(14.dp),
                 ) { Text("Check", fontWeight = FontWeight.Bold) }
-                BusyRow(busy)
+                BusyRow(busy, "Checking", onCancel = {
+                    job?.cancel(); busy = false
+                })
                 ErrorCard(error)
             }
         }
@@ -983,11 +1014,33 @@ private fun ResponseNative() {
                     }
                 }
             }
-            val tls = res.optJSONObject("tls")
-            if (tls != null) {
-                item {
-                    FxCard {
-                        Text("TLS & SNI", fontWeight = FontWeight.Bold, color = NxGreen)
+            item {
+                FxCard {
+                    Text("Connection & TLS", fontWeight = FontWeight.Bold, color = NxGreen)
+                    val connState = res.optString("connection")
+                    Kv(
+                        "Connection",
+                        if (connState == "close") "Close — server ends the connection after this response"
+                        else "Keep-Alive — connection can be reused",
+                    )
+                    if (res.optString("scheme") == "https") {
+                        Kv(
+                            "TLS handshake",
+                            if (res.optBoolean("tls_handshake")) "Done" else "Not completed",
+                        )
+                    } else {
+                        Kv("TLS handshake", "— (plain HTTP, no TLS)")
+                    }
+                    val timings = listOf(
+                        "DNS" to res.optDouble("dns_ms", 0.0),
+                        "TCP connect" to res.optDouble("connect_ms", 0.0),
+                        "TLS setup" to res.optDouble("tls_ms", 0.0),
+                        "TTFB" to res.optDouble("ttfb_ms", 0.0),
+                        "Download" to res.optDouble("download_ms", 0.0),
+                    ).filter { it.second > 0 }
+                    timings.forEach { (label, ms) -> Kv(label, "%.0f ms".format(ms)) }
+                    val tls = res.optJSONObject("tls")
+                    if (tls != null) {
                         Kv("SNI", tls.optString("sni"), copyable = true)
                         Kv("Protocol", tls.optString("version").ifBlank { "—" })
                         Kv("Cipher", tls.optString("cipher").ifBlank { "—" })
@@ -1231,36 +1284,50 @@ private fun ImportNative(onStarted: () -> Unit) {
     val api = rememberApi()
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pickedName by remember { mutableStateOf<String?>(null) }
-    var pickedPath by remember { mutableStateOf<String?>(null) }
+    var pickedNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pickedPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    var reading by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf("http", "https")) }
     var threads by remember { mutableStateOf(50f) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        reading = true
         scope.launch {
-            val name = (uri.lastPathSegment ?: "import").substringAfterLast('/').ifBlank { "import" }
-            val dest = withContext(Dispatchers.IO) {
-                val dir = File(ctx.filesDir, "finderx/imports").apply { mkdirs() }
-                val out = File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
-                try {
-                    ctx.contentResolver.openInputStream(uri)?.use { input ->
-                        out.outputStream().use { input.copyTo(it) }
+            val names = mutableListOf<String>()
+            val paths = mutableListOf<String>()
+            for (uri in uris) {
+                val name = (uri.lastPathSegment ?: "import").substringAfterLast('/')
+                    .ifBlank { "import" }
+                val dest = withContext(Dispatchers.IO) {
+                    val dir = File(ctx.filesDir, "finderx/imports").apply { mkdirs() }
+                    val out = File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                    try {
+                        ctx.contentResolver.openInputStream(uri)?.use { input ->
+                            out.outputStream().use { input.copyTo(it) }
+                        }
+                        out
+                    } catch (e: Exception) {
+                        null
                     }
-                    out
-                } catch (e: Exception) {
-                    null
+                }
+                if (dest != null) {
+                    names.add(name)
+                    paths.add(dest.absolutePath)
                 }
             }
-            if (dest != null) {
-                pickedName = name
-                pickedPath = dest.absolutePath
+            reading = false
+            if (paths.isNotEmpty()) {
+                pickedNames = names
+                pickedPaths = paths
                 error = null
             } else {
-                error = "could not read that file"
+                error = "could not read the selected files"
             }
         }
     }
@@ -1273,23 +1340,32 @@ private fun ImportNative(onStarted: () -> Unit) {
     ) {
         item {
             FxCard {
-                Text("Import a target file — the engine's smart parser reads TXT, JSON, CSV, TSV and XLSX and pulls out IPs, CIDRs, ranges and domains.",
+                Text("Import target files — the engine's smart parser reads TXT, JSON, CSV, TSV and XLSX and pulls out IPs, CIDRs, ranges and domains. You can pick several files at once; all targets merge into one scan.",
                     color = NxMuted, fontSize = 12.sp)
-                OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) {
-                    Text("Pick a file")
+                OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !reading) {
+                    Text(if (reading) "Reading files…" else "Pick file(s)")
                 }
-                pickedName?.let { Text("Selected: $it", fontSize = 13.sp) }
+                if (pickedNames.isNotEmpty()) {
+                    Text(
+                        "Selected ${pickedNames.size} file(s): ${pickedNames.joinToString(", ")}",
+                        fontSize = 13.sp,
+                    )
+                }
                 ProtocolPicker(selected) { selected = it }
                 Text("Threads — ${threads.toInt()}", color = NxMuted, fontSize = 12.sp)
                 Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..200f)
                 Button(
                     onClick = {
-                        val path = pickedPath ?: return@Button
+                        if (pickedPaths.isEmpty()) return@Button
                         busy = true; error = null; note = null
                         scope.launch {
                             val res = api(
-                                "scan_start_file",
-                                arrayOf(path, JSONArray(selected.toList()).toString(), threads.toInt()),
+                                "scan_start_files",
+                                arrayOf(
+                                    JSONArray(pickedPaths).toString(),
+                                    JSONArray(selected.toList()).toString(),
+                                    threads.toInt(),
+                                ),
                             )
                             busy = false
                             if (res.optBoolean("ok")) {
@@ -1301,11 +1377,11 @@ private fun ImportNative(onStarted: () -> Unit) {
                             }
                         }
                     },
-                    enabled = !busy && pickedPath != null && selected.isNotEmpty(),
+                    enabled = !busy && !reading && pickedPaths.isNotEmpty() && selected.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text("Start scan", fontWeight = FontWeight.Bold) }
-                BusyRow(busy)
+                BusyRow(busy, "Parsing files")
                 note?.let { Text(it, color = NxGreen, fontSize = 12.sp) }
                 ErrorCard(error)
             }
@@ -1625,6 +1701,7 @@ private fun CdnNative() {
     var error by remember { mutableStateOf<String?>(null) }
     var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var note by remember { mutableStateOf<String?>(null) }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     LazyColumn(
         Modifier
@@ -1644,7 +1721,7 @@ private fun CdnNative() {
                 Button(
                     onClick = {
                         busy = true; error = null; rows = emptyList(); note = null
-                        scope.launch {
+                        job = scope.launch {
                             val r = api("cdn_check", arrayOf(host.trim()))
                             busy = false
                             if (r.optBoolean("ok")) {
@@ -1662,7 +1739,9 @@ private fun CdnNative() {
                     colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text("Analyze", fontWeight = FontWeight.Bold) }
-                BusyRow(busy)
+                BusyRow(busy, "Analyzing", onCancel = {
+                    job?.cancel(); busy = false
+                })
                 note?.let { Text(it, color = NxMuted, fontSize = 12.sp) }
                 ErrorCard(error)
             }
@@ -1688,15 +1767,136 @@ private fun CdnNative() {
                     r.optString("ip"),
                     r.optString("provider"),
                     r.optString("asn_holder"),
-                    r.optString("server"),
-                    if (r.optInt("code") != 0) "HTTP ${r.optInt("code")}" else "",
                     r.optString("confidence_level").takeIf { it.isNotBlank() }?.let { "confidence: $it" } ?: "",
-                    r.optString("error"),
                 ).filter { it.isNotBlank() }
                 if (bits.isNotEmpty()) Text(bits.joinToString(" · "), color = NxMuted, fontSize = 12.sp)
+                val schemes = r.optJSONArray("schemes")
+                if (schemes != null && schemes.length() > 0) {
+                    (0 until schemes.length()).forEach { i ->
+                        val s = schemes.getJSONObject(i)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                s.optString("scheme").uppercase(),
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                color = NxMuted, modifier = Modifier.width(44.dp),
+                            )
+                            if (s.optBoolean("ok")) {
+                                CodeChip(s.optInt("code").toString())
+                            } else {
+                                Text(
+                                    s.optString("error").ifBlank { "no answer" },
+                                    color = NxRed, fontSize = 11.sp,
+                                )
+                            }
+                            if (s.optString("server").isNotBlank()) {
+                                Text(s.optString("server"), fontSize = 11.sp, color = NxMuted)
+                            }
+                            if (s.optString("scheme") == "https" && s.optBoolean("ok")) {
+                                Text(
+                                    if (s.optBoolean("tls_handshake")) "TLS handshake ok" else "TLS n/a",
+                                    fontSize = 11.sp,
+                                    color = if (s.optBoolean("tls_handshake")) NxGreen else NxAmber,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val legacy = listOf(
+                        r.optString("server"),
+                        if (r.optInt("code") != 0) "HTTP ${r.optInt("code")}" else "",
+                        r.optString("error"),
+                    ).filter { it.isNotBlank() }
+                    if (legacy.isNotEmpty()) Text(legacy.joinToString(" · "), color = NxMuted, fontSize = 12.sp)
+                }
                 val cname = r.opt("cname")
                 if (cname != null && cname.toString() !in listOf("null", "[]", "\"\"")) {
                     Text("CNAME: ${cname.toString().take(160)}", color = NxMuted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ sync ranges
+
+@Composable
+private fun SyncNative() {
+    val api = rememberApi()
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var results by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var warnings by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            FxCard {
+                Text(
+                    "Merges built-in + official provider feeds + RIPEstat BGP supplements. Sync never replaces baseline ranges — a failed feed keeps its current CIDRs.",
+                    color = NxMuted, fontSize = 12.sp,
+                )
+                Text(
+                    "BGP supplements are observed routes, not provider allowlists; they may include shared or withdrawn edge ranges.",
+                    color = NxMuted, fontSize = 12.sp,
+                )
+                Button(
+                    onClick = {
+                        busy = true; error = null; results = emptyList(); warnings = emptyList()
+                        scope.launch {
+                            val r = api("ranges_sync", emptyArray())
+                            busy = false
+                            if (r.optBoolean("ok")) {
+                                val arr = r.optJSONArray("results")
+                                if (arr != null) results = (0 until arr.length()).map { arr.getJSONObject(it) }
+                                val w = r.optJSONObject("warnings")
+                                if (w != null) {
+                                    warnings = w.keys().asSequence()
+                                        .map { k -> "$k: ${w.optString(k)}" }.toList()
+                                }
+                            } else {
+                                error = r.optString("error", "sync failed")
+                            }
+                        }
+                    },
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text(if (busy) "Syncing…" else "Sync now", fontWeight = FontWeight.Bold) }
+                BusyRow(busy, "Fetching official + BGP ranges")
+                ErrorCard(error)
+            }
+        }
+        items(results) { r ->
+            FxCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.optString("name"), fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        modifier = Modifier.weight(1f))
+                    if (r.optBoolean("ok")) {
+                        Text("${"%,d".format(r.optInt("count"))} CIDRs", color = NxGreen,
+                            fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    } else {
+                        Text("failed — kept old", color = NxAmber, fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (!r.optBoolean("ok")) {
+                    Text(r.optString("error"), color = NxMuted, fontSize = 11.sp)
+                }
+            }
+        }
+        if (warnings.isNotEmpty()) {
+            item {
+                FxCard {
+                    Text("Partial warnings", fontWeight = FontWeight.Bold, color = NxAmber)
+                    warnings.forEach { Text(it, color = NxMuted, fontSize = 11.sp) }
                 }
             }
         }
@@ -1716,6 +1916,7 @@ private fun HostListNative(title: String, hint: String, button: String, apiFn: S
     var error by remember { mutableStateOf<String?>(null) }
     var hosts by remember { mutableStateOf<List<String>>(emptyList()) }
     var sources by remember { mutableStateOf<String?>(null) }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     LazyColumn(
         Modifier
@@ -1736,7 +1937,7 @@ private fun HostListNative(title: String, hint: String, button: String, apiFn: S
                     Button(
                         onClick = {
                             busy = true; error = null; hosts = emptyList(); sources = null
-                            scope.launch {
+                            job = scope.launch {
                                 val r = api(apiFn, arrayOf(query.trim()))
                                 busy = false
                                 if (r.optBoolean("ok")) {
@@ -1766,9 +1967,15 @@ private fun HostListNative(title: String, hint: String, button: String, apiFn: S
                             }
                             ctx.startActivity(Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }) { Text("Share all") }
+                        OutlinedButton(onClick = {
+                            val safe = query.trim().replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            shareTextFile(ctx, "${apiFn}_$safe.txt", hosts.joinToString("\n"))
+                        }) { Text("Export .txt") }
                     }
                 }
-                BusyRow(busy)
+                BusyRow(busy, "Searching", onCancel = {
+                    job?.cancel(); busy = false
+                })
                 ErrorCard(error)
                 sources?.let { Text(it, color = NxMuted, fontSize = 12.sp) }
             }
