@@ -1,3 +1,16 @@
+// Fonts ship as base64 text (the repo push path is text-only); decode
+// them into res/font at configuration time, before resource processing.
+val fxFontsDir = file("src/main/res/font")
+file("fonts-b64").listFiles()?.forEach { f ->
+    if (f.name.endsWith(".ttf.b64")) {
+        val out = java.io.File(fxFontsDir, f.name.removeSuffix(".b64"))
+        if (!out.exists()) {
+            fxFontsDir.mkdirs()
+            out.writeBytes(java.util.Base64.getDecoder().decode(f.readText().replace("\n", "").trim()))
+        }
+    }
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,7 +26,7 @@ android {
         applicationId = "com.finderx.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
+        versionCode = 18
         versionName = "6.0.42"
 
     }

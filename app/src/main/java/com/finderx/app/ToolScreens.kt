@@ -168,7 +168,7 @@ internal fun DnsTestNative() {
                         }
                     },
                     enabled = !inspectBusy && inspectTarget.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text("Inspect", fontWeight = FontWeight.Bold) }
                 BusyRow(inspectBusy)
@@ -260,7 +260,7 @@ internal fun DnsTestNative() {
                         }
                     },
                     enabled = !busy && name.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text("Run test", fontWeight = FontWeight.Bold) }
                 BusyRow(busy)
@@ -511,7 +511,7 @@ internal fun WhoisNative() {
                         }
                     },
                     enabled = !busy && query.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text("Look up", fontWeight = FontWeight.Bold) }
                 BusyRow(busy)
@@ -644,7 +644,7 @@ internal fun ResponseNative() {
                         }
                     },
                     enabled = !busy && host.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(14.dp),
                 ) { Text("Check", fontWeight = FontWeight.Bold) }
                 BusyRow(busy, "Checking", onCancel = {
@@ -922,7 +922,7 @@ internal fun ProvidersNative() {
                         }
                     },
                     enabled = !busy && ip.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text("Look up provider", fontWeight = FontWeight.Bold) }
                 BusyRow(busy)
@@ -959,7 +959,7 @@ internal fun ProvidersNative() {
                         }
                     },
                     enabled = !syncing,
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text(if (syncing) "Syncing…" else "Sync provider DB now", fontWeight = FontWeight.Bold) }
                 BusyRow(syncing, "Syncing provider feeds")
@@ -1025,7 +1025,7 @@ internal fun ReverseNative() {
                         }
                     },
                     enabled = !busy && query.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text("Look up", fontWeight = FontWeight.Bold) }
                 BusyRow(busy)
@@ -1107,7 +1107,7 @@ internal fun CdnNative() {
                         }
                     },
                     enabled = !busy && host.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text("Analyze", fontWeight = FontWeight.Bold) }
                 BusyRow(busy, "Analyzing", onCancel = {
@@ -1236,7 +1236,7 @@ internal fun SyncNative() {
                         }
                     },
                     enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(14.dp),
                 ) { Text(if (busy) "Syncing…" else "Sync now", fontWeight = FontWeight.Bold) }
                 BusyRow(busy, "Fetching official + BGP ranges")
@@ -1323,7 +1323,7 @@ internal fun HostListNative(title: String, hint: String, button: String, apiFn: 
                             }
                         },
                         enabled = !busy && query.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                        colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                         shape = RoundedCornerShape(12.dp),
                     ) { Text(button, fontWeight = FontWeight.Bold) }
                     if (hosts.isNotEmpty()) {
@@ -1438,7 +1438,7 @@ internal fun RulesNative() {
                 Button(
                     onClick = { openEditor(null) },
                     enabled = !busy && editingIndex == null,
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(14.dp),
                 ) { Text("Add a rule", fontWeight = FontWeight.Bold) }
                 BusyRow(busy, "Saving")
@@ -1500,7 +1500,7 @@ internal fun RulesNative() {
                                 saveAll(next)
                             },
                             enabled = !busy && fName.isNotBlank(),
-                            colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                            colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                             shape = RoundedCornerShape(12.dp),
                         ) { Text("Save rule", fontWeight = FontWeight.Bold) }
                         OutlinedButton(onClick = { editingIndex = null }) { Text("Cancel") }

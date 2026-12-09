@@ -72,6 +72,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -95,6 +97,18 @@ object AppThemeState {
     val accent: Color get() = if (dynamic) dynAccent else palette.accent
     val accentSoft: Color get() = if (dynamic) dynSoft else palette.soft
     val modeName: String get() = if (dynamic) "Dynamic" else palette.name
+    /** Primary text tone - tuned per palette so type always sits right on
+     *  its own background (warm white on Amber, cool white on Ocean...).
+     *  The old scheme froze this at one grey for every palette. */
+    val text: Color get() = if (dynamic) Color(0xFFE9EDEA) else palette.text
+    /** Text drawn ON the accent (buttons, selected chips). Computed from
+     *  the accent's luminance in dynamic mode; a palette constant else. */
+    val onAccent: Color
+        get() = if (dynamic) {
+            if (dynAccent.luminance() > 0.45f) Color.Black else Color.White
+        } else {
+            palette.onAccent
+        }
 }
 
 /** A full colour scheme — background, surfaces, borders, accent and text
@@ -104,17 +118,32 @@ data class FxPalette(
     val name: String,
     val bg: Color, val surface: Color, val surfaceHi: Color, val border: Color,
     val accent: Color, val soft: Color, val muted: Color,
+    val text: Color, val onAccent: Color,
+)
+
+/** Manrope - the app's voice. Rounded, geometric, premium at small sizes;
+ *  five weights bundled so hierarchy never fakes bold. */
+val ManropeFamily = FontFamily(
+    Font(R.font.manrope_regular, FontWeight.Normal),
+    Font(R.font.manrope_medium, FontWeight.Medium),
+    Font(R.font.manrope_semibold, FontWeight.SemiBold),
+    Font(R.font.manrope_bold, FontWeight.Bold),
+    Font(R.font.manrope_extrabold, FontWeight.ExtraBold),
 )
 
 val FX_PALETTES = listOf(
-    FxPalette("Emerald Night", Color(0xFF050807), Color(0xFF0C1210), Color(0xFF16211B), Color(0xFF223028), Color(0xFF2EEA8C), Color(0xFF10301E), Color(0xFF93A89B)),
-    FxPalette("Ocean Deep", Color(0xFF04090F), Color(0xFF0A141F), Color(0xFF11222F), Color(0xFF1D3242), Color(0xFF38BDF8), Color(0xFF0C2A3D), Color(0xFF8FA6B8)),
-    FxPalette("Lavender Dusk", Color(0xFF0A0714), Color(0xFF140F24), Color(0xFF1E1738), Color(0xFF2E2450), Color(0xFFB79CFF), Color(0xFF2A1E4D), Color(0xFFA79BC4)),
-    FxPalette("Amber Dusk", Color(0xFF100A04), Color(0xFF1C130A), Color(0xFF2A1D0F), Color(0xFF3D2C17), Color(0xFFF5B04C), Color(0xFF3A2708), Color(0xFFBFA98C)),
-    FxPalette("Rosewood", Color(0xFF100509), Color(0xFF1D0B12), Color(0xFF2B1220), Color(0xFF3E1C2E), Color(0xFFFB7185), Color(0xFF3D1220), Color(0xFFC09BA6)),
-    FxPalette("Teal Lagoon", Color(0xFF03100F), Color(0xFF08201E), Color(0xFF0E2E2B), Color(0xFF1B423E), Color(0xFF2DD4BF), Color(0xFF09332D), Color(0xFF8FB8B2)),
-    FxPalette("Crimson", Color(0xFF0F0507), Color(0xFF1B0A0E), Color(0xFF2A1218), Color(0xFF3E1E24), Color(0xFFF87171), Color(0xFF3A1215), Color(0xFFC09B9B)),
-    FxPalette("Slate Mono", Color(0xFF0A0B0D), Color(0xFF131518), Color(0xFF1D2024), Color(0xFF2C2F36), Color(0xFF9FB4C7), Color(0xFF1E2A33), Color(0xFF9BA3AF)),
+    FxPalette("Emerald Night", Color(0xFF050807), Color(0xFF101713), Color(0xFF1D2B22), Color(0xFF2C4034), Color(0xFF2EEA8C), Color(0xFF10301E), Color(0xFF9DB4A6), Color(0xFFEBF5EE), Color.Black),
+    FxPalette("Ocean Deep", Color(0xFF04090F), Color(0xFF0D1A28), Color(0xFF183046), Color(0xFF27455E), Color(0xFF38BDF8), Color(0xFF0C2A3D), Color(0xFF9DB4C6), Color(0xFFE9F3FA), Color.Black),
+    FxPalette("Lavender Dusk", Color(0xFF0A0714), Color(0xFF181231), Color(0xFF251C47), Color(0xFF3A2E63), Color(0xFFB79CFF), Color(0xFF2A1E4D), Color(0xFFB3A6D1), Color(0xFFF0EBFA), Color.Black),
+    FxPalette("Amber Dusk", Color(0xFF100A04), Color(0xFF211710), Color(0xFF332416), Color(0xFF4A3520), Color(0xFFF5B04C), Color(0xFF3A2708), Color(0xFFC9B08A), Color(0xFFF8EFDD), Color.Black),
+    FxPalette("Rosewood", Color(0xFF100509), Color(0xFF22101A), Color(0xFF331A29), Color(0xFF4A2739), Color(0xFFFB7185), Color(0xFF3D1220), Color(0xFFC7A3AF), Color(0xFFFAEBEF), Color.Black),
+    FxPalette("Teal Lagoon", Color(0xFF03100F), Color(0xFF0B2623), Color(0xFF143834), Color(0xFF225049), Color(0xFF2DD4BF), Color(0xFF09332D), Color(0xFF9CC2BA), Color(0xFFE6F6F2), Color.Black),
+    FxPalette("Crimson", Color(0xFF0F0507), Color(0xFF200D13), Color(0xFF30161F), Color(0xFF472631), Color(0xFFF87171), Color(0xFF3A1215), Color(0xFFC7A3A3), Color(0xFFFAECEC), Color.Black),
+    FxPalette("Slate Mono", Color(0xFF0A0B0D), Color(0xFF16181C), Color(0xFF22252B), Color(0xFF363B44), Color(0xFF9FB4C7), Color(0xFF1E2A33), Color(0xFFA8B0BC), Color(0xFFECEFF3), Color.Black),
+    FxPalette("Indigo Night", Color(0xFF070812), Color(0xFF12142A), Color(0xFF1E2142), Color(0xFF30355C), Color(0xFF818CF8), Color(0xFF1B1E3D), Color(0xFFAAAED0), Color(0xFFEBECF8), Color.Black),
+    FxPalette("Coral Ember", Color(0xFF0F0705), Color(0xFF221209), Color(0xFF33200F), Color(0xFF4D3018), Color(0xFFFB923C), Color(0xFF3A1E08), Color(0xFFCCA98F), Color(0xFFF9EFE6), Color.Black),
+    FxPalette("Arctic Mist", Color(0xFF06090B), Color(0xFF0F181E), Color(0xFF1A2831), Color(0xFF2A404C), Color(0xFF67E8F9), Color(0xFF0B2E38), Color(0xFF9FBEC7), Color(0xFFE9F6F9), Color.Black),
+    FxPalette("Royal Gold", Color(0xFF0C0A05), Color(0xFF1B160C), Color(0xFF2A2210), Color(0xFF40351A), Color(0xFFFACC15), Color(0xFF33270A), Color(0xFFC6B78F), Color(0xFFF8F2DE), Color.Black),
 )
 
 fun applyPalette(palette: FxPalette) {
@@ -123,6 +152,8 @@ fun applyPalette(palette: FxPalette) {
 }
 
 val NxGreen: Color get() = AppThemeState.accent
+internal val NxInk: Color get() = AppThemeState.text
+internal val NxOnAccent: Color get() = AppThemeState.onAccent
 internal val NxBg: Color get() = AppThemeState.palette.bg
 internal val NxSurface: Color get() = AppThemeState.palette.surface
 internal val NxSurfaceHi: Color get() = AppThemeState.palette.surfaceHi
@@ -370,7 +401,7 @@ private fun PlaceholderNative(onOpenConsole: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         Button(
             onClick = onOpenConsole,
-            colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+            colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
             shape = RoundedCornerShape(14.dp),
         ) { Text("Open in Console", fontWeight = FontWeight.Bold) }
     }
@@ -719,7 +750,7 @@ private fun ScanNative() {
                                 }
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                        colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                         shape = RoundedCornerShape(12.dp),
                     ) { Text("Resume scan", fontWeight = FontWeight.Bold) }
                 }
@@ -791,7 +822,7 @@ private fun ScanNative() {
                             }
                         },
                         enabled = !running && targets.isNotBlank() && selected.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                        colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.height(50.dp),
                     ) { Text("Start scan", fontWeight = FontWeight.Bold) }
@@ -1078,7 +1109,7 @@ private fun DnsLookupNative() {
                     }
                 },
                 enabled = !busy && domain.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                 shape = RoundedCornerShape(12.dp),
             ) { Text("Look up", fontWeight = FontWeight.Bold) }
             BusyRow(busy, "Querying 18 record types…")
@@ -1294,7 +1325,7 @@ private fun ImportNative(onStarted: () -> Unit) {
                         }
                     },
                     enabled = !busy && !reading && pickedPaths.isNotEmpty() && selected.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text("Start scan", fontWeight = FontWeight.Bold) }
                 BusyRow(busy, "Parsing files")
@@ -1368,7 +1399,7 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
                         }
                     },
                     enabled = !busy && chosen.isNotEmpty() && selected.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text("Scan selected ranges", fontWeight = FontWeight.Bold) }
                 BusyRow(busy)
@@ -1485,7 +1516,7 @@ private fun PortScanNative() {
                             }
                         },
                         enabled = !running && target.isNotBlank() && ports.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                        colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                         shape = RoundedCornerShape(12.dp),
                     ) { Text("Start scan", fontWeight = FontWeight.Bold) }
                     if (running) {
@@ -1602,7 +1633,7 @@ private fun SavedNative(onResume: () -> Unit) {
                                     }
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
+                            colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                             shape = RoundedCornerShape(12.dp),
                         ) { Text("Resume", fontWeight = FontWeight.Bold) }
                     }

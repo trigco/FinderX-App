@@ -149,7 +149,7 @@ private fun loadAccent(context: Context) {
 
 private fun finderColors(): androidx.compose.material3.ColorScheme = darkColorScheme(
     primary = AppThemeState.accent,
-    onPrimary = Color.Black,
+    onPrimary = AppThemeState.onAccent,
     primaryContainer = AppThemeState.accentSoft,
     onPrimaryContainer = AppThemeState.accent,
     secondary = AppThemeState.accent,
@@ -165,9 +165,32 @@ private fun finderColors(): androidx.compose.material3.ColorScheme = darkColorSc
     tertiary = Color(0xFFF5A623),
     error = Color(0xFFF47067),
     outlineVariant = NxBorder,
-    onBackground = Color(0xFFE6E6E6),
-    onSurface = Color(0xFFE6E6E6),
+    onBackground = AppThemeState.text,
+    onSurface = AppThemeState.text,
+    onSurfaceVariant = AppThemeState.palette.muted,
 )
+
+private fun finderTypography(): androidx.compose.material3.Typography {
+    val base = androidx.compose.material3.Typography()
+    fun androidx.compose.ui.text.TextStyle.manrope() = copy(fontFamily = ManropeFamily)
+    return androidx.compose.material3.Typography(
+        displayLarge = base.displayLarge.manrope(),
+        displayMedium = base.displayMedium.manrope(),
+        displaySmall = base.displaySmall.manrope(),
+        headlineLarge = base.headlineLarge.manrope(),
+        headlineMedium = base.headlineMedium.manrope(),
+        headlineSmall = base.headlineSmall.manrope(),
+        titleLarge = base.titleLarge.manrope(),
+        titleMedium = base.titleMedium.manrope(),
+        titleSmall = base.titleSmall.manrope(),
+        bodyLarge = base.bodyLarge.manrope(),
+        bodyMedium = base.bodyMedium.manrope(),
+        bodySmall = base.bodySmall.manrope(),
+        labelLarge = base.labelLarge.manrope(),
+        labelMedium = base.labelMedium.manrope(),
+        labelSmall = base.labelSmall.manrope(),
+    )
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -181,7 +204,7 @@ class MainActivity : ComponentActivity() {
         loadAccent(this)
         val official = com.finderx.app.python.SigningInfo.isOfficial(this)
         setContent {
-            MaterialTheme(colorScheme = finderColors()) {
+            MaterialTheme(colorScheme = finderColors(), typography = finderTypography()) {
                 if (official) {
                     var showSplash by remember { mutableStateOf(true) }
                     LaunchedEffect(Unit) {
@@ -925,7 +948,7 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
                         onClick = { FinderSession.start(context) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = FinderGreen,
-                            contentColor = Color.Black,
+                            contentColor = NxOnAccent,
                         ),
                         shape = RoundedCornerShape(14.dp),
                     ) { Text("Start", fontWeight = FontWeight.Bold) }
@@ -984,7 +1007,7 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = FinderGreen,
-                        contentColor = Color.Black,
+                        contentColor = NxOnAccent,
                     ),
                 ) { Text("Send") }
             }
@@ -1011,7 +1034,7 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
                     onClick = { FinderSession.start(context) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = FinderGreen,
-                        contentColor = Color.Black,
+                        contentColor = NxOnAccent,
                     ),
                     shape = RoundedCornerShape(12.dp),
                 ) { Text("Start again", fontWeight = FontWeight.Bold) }
@@ -1144,7 +1167,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                         }
                     },
                     enabled = downloadPct < 0,
-                    colors = ButtonDefaults.buttonColors(containerColor = FinderGreen, contentColor = Color.Black),
+                    colors = ButtonDefaults.buttonColors(containerColor = FinderGreen, contentColor = NxOnAccent),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                 ) {
