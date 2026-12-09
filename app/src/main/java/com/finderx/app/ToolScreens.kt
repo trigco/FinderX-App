@@ -75,6 +75,7 @@ import org.json.JSONObject
 // Tool screens split out of NativeScreens.kt (shared design system
 // — palette, FxCard, FxField, FlowChips, Kv — lives there as internal).
 
+@Composable
 internal fun DnsTestNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
@@ -165,6 +166,7 @@ internal fun DnsTestNative() {
     }
 }
 
+@Composable
 internal fun WhoisNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
@@ -249,6 +251,7 @@ internal fun WhoisNative() {
     }
 }
 
+@Composable
 internal fun ResponseNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
@@ -488,6 +491,7 @@ internal fun ResponseNative() {
     }
 }
 
+@Composable
 internal fun ProvidersNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
@@ -604,6 +608,7 @@ internal fun ProvidersNative() {
     }
 }
 
+@Composable
 internal fun ReverseNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
@@ -674,6 +679,7 @@ internal fun ReverseNative() {
     }
 }
 
+@Composable
 internal fun CdnNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
@@ -803,6 +809,7 @@ internal fun CdnNative() {
     }
 }
 
+@Composable
 internal fun SyncNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
@@ -883,6 +890,7 @@ internal fun SyncNative() {
     }
 }
 
+@Composable
 internal fun HostListNative(title: String, hint: String, button: String, apiFn: String, resultKey: String) {
     val api = rememberApi()
     val ctx = LocalContext.current
@@ -974,6 +982,7 @@ internal fun HostListNative(title: String, hint: String, button: String, apiFn: 
     }
 }
 
+@Composable
 internal fun RulesNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
@@ -1146,6 +1155,7 @@ internal fun RulesNative() {
     }
 }
 
+@Composable
 internal fun EngineSettingsNative() {
     val api = rememberApi()
     val scope = rememberCoroutineScope()
