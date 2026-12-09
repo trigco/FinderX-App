@@ -151,6 +151,99 @@ def dns_test(name, qtype="A", transport="udp", resolver_ip="", doh_url="",
         return _err(exc)
 
 
+# Extra DoH/DoT presets the engine's own tables do not carry. UDP and the
+# core DoT list come from the engine itself (fx.DNS_PUBLIC_RESOLVERS and
+# fx._DOT_RESOLVERS) so the app and the console never drift apart.
+_DOH_PRESETS = [
+    ("Google", "https://dns.google/dns-query"),
+    ("Cloudflare", "https://cloudflare-dns.com/dns-query"),
+    ("Quad9", "https://dns.quad9.net/dns-query"),
+    ("AdGuard", "https://dns.adguard-dns.com/dns-query"),
+    ("OpenDNS", "https://doh.opendns.com/dns-query"),
+    ("Mullvad", "https://dns.mullvad.net/dns-query"),
+    ("Control D", "https://freedns.controld.com/p0"),
+    ("CleanBrowsing", "https://doh.cleanbrowsing.org/doh/security-filter/"),
+]
+_DOT_EXTRA = [
+    ("AdGuard", "94.140.14.14", "dns.adguard-dns.com"),
+    ("OpenDNS", "208.67.222.222", "dns.opendns.com"),
+    ("NextDNS", "45.90.28.0", "dns.nextdns.io"),
+    ("Mullvad", "194.242.2.2", "dns.mullvad.net"),
+    ("Control D", "76.76.2.0", "p0.freedns.controld.com"),
+]
+
+
+def dns_presets():
+    """All one-tap resolver presets: the engine's public DNS table (UDP),
+    the engine's DoT table plus app extras, and the DoH list."""
+    try:
+        fx = _engine()
+        udp = []
+        for name, ips in fx.DNS_PUBLIC_RESOLVERS:
+            for i, ip in enumerate(ips):
+                udp.append({"name": name if i == 0 else name + " alt",
+                            "ip": ip})
+        dot = [{"name": n, "ip": ip, "host": h}
+               for n, ip, h in fx._DOT_RESOLVERS]
+        seen = {d["name"] for d in dot}
+        for name, ip, host in _DOT_EXTRA:
+            if name not in seen:
+                dot.append({"name": name, "ip": ip, "host": host})
+        doh = [{"name": n, "url": u} for n, u in _DOH_PRESETS]
+        return _j({"ok": True, "udp": udp, "dot": dot, "doh": doh})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def dns_test_all(name, qtype="A", transport="udp"):
+    """Compare-all: run the same query against every preset of one
+    transport in parallel — the console Resolver Pro's default mode.
+    Rows come back in preset order with status, time and first answers."""
+    try:
+        fx = _engine()
+        presets = json.loads(dns_presets())
+        transport = (transport or "udp").lower()
+        jobs = []
+        if transport == "udp":
+            for p in presets["udp"]:
+                if p["name"].endswith(" alt"):
+                    continue
+                jobs.append((p["name"], {"resolver_ip": p["ip"]}))
+        elif transport == "doh":
+            for p in presets["doh"]:
+                jobs.append((p["name"], {"doh_resolver": p["url"]}))
+        elif transport == "dot":
+            for p in presets["dot"]:
+                jobs.append((p["name"], {"dot_ip": p["ip"],
+                                         "dot_host": p["host"]}))
+        else:
+            return _j({"ok": False, "error": "unknown transport"})
+
+        def run_one(job):
+            label, kw = job
+            try:
+                res = fx.dns_test_query(name, qtype=qtype,
+                                        transport=transport, **kw)
+                res = dict(res)
+                return {
+                    "provider": label,
+                    "resolver": res.get("resolver", ""),
+                    "status": res.get("status", ""),
+                    "ms": res.get("ms", 0),
+                    "values": (res.get("values") or [])[:4],
+                    "error": res.get("error", ""),
+                }
+            except Exception as exc:  # noqa: BLE001
+                return {"provider": label, "resolver": "", "status": "",
+                        "ms": 0, "values": [], "error": str(exc)[:100]}
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            rows = list(pool.map(run_one, jobs))
+        return _j({"ok": True, "rows": rows, "total": len(rows)})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
 def dns_lookup(name):
     """Full record matrix for a domain, values extracted per type."""
     try:
@@ -494,6 +587,30 @@ class _NativeScan:
                                   endpoints_per_target=len(endpoints),
                                   resume_skip=self.skip_first)
         self.sessions = fx.ThreadLocalSessions(pool=1)
+        # Structured per-check outcomes for the app's Responses tab. The
+        # engine's own feed lines are fixed-column terminal art (they
+        # truncate badly on a phone), so the app records its own rows:
+        # each worker marks its current item in a thread-local, and the
+        # stats bump hook pairs it with the outcome kind/code.
+        import collections as _collections
+        self.recent = _collections.deque(maxlen=80)
+        self._local = threading.local()
+        _orig_bump = self.stats.bump
+
+        def _bump_wrap(kind, line, provider, code, _orig=_orig_bump):
+            _orig(kind, line, provider, code)
+            try:
+                cur = getattr(self._local, "item", None)
+                if cur is not None:
+                    self.recent.appendleft({
+                        "scheme": cur[1], "host": cur[0], "port": cur[2],
+                        "kind": str(kind), "code": str(code),
+                        "provider": str(provider or ""),
+                    })
+            except Exception:  # noqa: BLE001
+                pass
+
+        self.stats.bump = _bump_wrap
         self.pause_flag = threading.Event()
         self.resume_spec = None
         self.executor = None
@@ -514,6 +631,7 @@ class _NativeScan:
                 time.sleep(0.2)
             if self.stop_flag.is_set():
                 return
+            self._local.item = item
             try:
                 fx._scan_worker(item, self.stats, self.sessions.get(), True, None, None)
             except Exception:  # noqa: BLE001 - one bad target never kills a scan
@@ -889,6 +1007,7 @@ def scan_poll():
             "redirects": st.redirects, "other": st.other,
             "by_code": dict(st.by_code),
             "redirect_targets": dict(st.redirect_targets.most_common(5)),
+            "recent": list(scan.recent),
             "feed": feed,
             "elapsed": round(time.time() - scan.started, 1),
             "eta_seconds": _eta_seconds(scan),

@@ -85,9 +85,37 @@ internal fun DnsTestNative() {
     var resolverIp by remember { mutableStateOf("") }
     var dohUrl by remember { mutableStateOf("") }
     var dotHost by remember { mutableStateOf("") }
+    var dotIp by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<JSONObject?>(null) }
+    var udpPresets by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var dohPresets by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var dotPresets by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
+    var compareBusy by remember { mutableStateOf(false) }
+    var compareRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        val p = api("dns_presets", emptyArray())
+        if (p.optBoolean("ok")) {
+            fun pairs(key: String, field: String): List<Pair<String, String>> {
+                val arr = p.optJSONArray(key) ?: return emptyList()
+                return (0 until arr.length()).map {
+                    val o = arr.getJSONObject(it)
+                    o.optString("name") to o.optString(field)
+                }
+            }
+            udpPresets = pairs("udp", "ip")
+            dohPresets = pairs("doh", "url")
+            val darr = p.optJSONArray("dot")
+            if (darr != null) {
+                dotPresets = (0 until darr.length()).map {
+                    val o = darr.getJSONObject(it)
+                    Triple(o.optString("name"), o.optString("ip"), o.optString("host"))
+                }
+            }
+        }
+    }
 
     LazyColumn(
         Modifier
@@ -121,50 +149,37 @@ internal fun DnsTestNative() {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                val presetNames: List<String>
-                val presetValues: Map<String, String>
                 when (transport) {
-                    "UDP" -> {
-                        presetValues = linkedMapOf(
-                            "Google" to "8.8.8.8", "Cloudflare" to "1.1.1.1",
-                            "Quad9" to "9.9.9.9", "OpenDNS" to "208.67.222.222",
-                            "AdGuard" to "94.140.14.14", "CleanBrowsing" to "185.228.168.9",
-                            "Control D" to "76.76.2.0", "NextDNS" to "45.90.28.0",
-                        )
-                        presetNames = presetValues.keys.toList()
-                        Text("Public DNS — one tap", color = NxMuted, fontSize = 12.sp)
+                    "UDP" -> if (udpPresets.isNotEmpty()) {
+                        Text("Public DNS — ${udpPresets.size} presets, one tap", color = NxMuted, fontSize = 12.sp)
                         FlowChips(
-                            presetNames,
-                            presetNames.filter { presetValues[it] == resolverIp }.toSet(),
-                        ) { picked -> resolverIp = presetValues[picked.first()] ?: resolverIp }
+                            udpPresets.map { it.first },
+                            udpPresets.filter { it.second == resolverIp }.map { it.first }.toSet(),
+                        ) { picked ->
+                            resolverIp = udpPresets.firstOrNull { it.first == picked.first() }?.second ?: resolverIp
+                        }
                     }
-                    "DoH" -> {
-                        presetValues = linkedMapOf(
-                            "Google" to "https://dns.google/dns-query",
-                            "Cloudflare" to "https://cloudflare-dns.com/dns-query",
-                            "Quad9" to "https://dns.quad9.net/dns-query",
-                            "AdGuard" to "https://dns.adguard-dns.com/dns-query",
-                            "OpenDNS" to "https://doh.opendns.com/dns-query",
-                        )
-                        presetNames = presetValues.keys.toList()
+                    "DoH" -> if (dohPresets.isNotEmpty()) {
                         Text("DoH providers — one tap", color = NxMuted, fontSize = 12.sp)
                         FlowChips(
-                            presetNames,
-                            presetNames.filter { presetValues[it] == dohUrl }.toSet(),
-                        ) { picked -> dohUrl = presetValues[picked.first()] ?: dohUrl }
+                            dohPresets.map { it.first },
+                            dohPresets.filter { it.second == dohUrl }.map { it.first }.toSet(),
+                        ) { picked ->
+                            dohUrl = dohPresets.firstOrNull { it.first == picked.first() }?.second ?: dohUrl
+                        }
                     }
-                    else -> {
-                        presetValues = linkedMapOf(
-                            "Google" to "dns.google", "Cloudflare" to "one.one.one.one",
-                            "Quad9" to "dns.quad9.net", "AdGuard" to "dns.adguard-dns.com",
-                            "OpenDNS" to "dns.opendns.com",
-                        )
-                        presetNames = presetValues.keys.toList()
+                    else -> if (dotPresets.isNotEmpty()) {
                         Text("DoT providers — one tap", color = NxMuted, fontSize = 12.sp)
                         FlowChips(
-                            presetNames,
-                            presetNames.filter { presetValues[it] == dotHost }.toSet(),
-                        ) { picked -> dotHost = presetValues[picked.first()] ?: dotHost }
+                            dotPresets.map { it.first },
+                            dotPresets.filter { it.third == dotHost }.map { it.first }.toSet(),
+                        ) { picked ->
+                            val t = dotPresets.firstOrNull { it.first == picked.first() }
+                            if (t != null) {
+                                dotIp = t.second
+                                dotHost = t.third
+                            }
+                        }
                     }
                 }
                 Button(
@@ -173,7 +188,7 @@ internal fun DnsTestNative() {
                         scope.launch {
                             val res = api(
                                 "dns_test",
-                                arrayOf(name, qtype, transport.lowercase(), resolverIp, dohUrl, "", dotHost),
+                                arrayOf(name, qtype, transport.lowercase(), resolverIp, dohUrl, dotIp, dotHost),
                             )
                             busy = false
                             if (res.optBoolean("ok")) result = res
@@ -186,6 +201,56 @@ internal fun DnsTestNative() {
                 ) { Text("Run test", fontWeight = FontWeight.Bold) }
                 BusyRow(busy)
                 ErrorCard(error)
+                OutlinedButton(
+                    onClick = {
+                        compareBusy = true; compareRows = emptyList(); error = null
+                        scope.launch {
+                            val res = api("dns_test_all", arrayOf(name, qtype, transport.lowercase()))
+                            compareBusy = false
+                            if (res.optBoolean("ok")) {
+                                val arr = res.optJSONArray("rows")
+                                if (arr != null) {
+                                    compareRows = (0 until arr.length()).map { arr.getJSONObject(it) }
+                                }
+                            } else {
+                                error = res.optString("error", "compare failed")
+                            }
+                        }
+                    },
+                    enabled = !compareBusy && name.isNotBlank(),
+                    shape = RoundedCornerShape(50),
+                ) { Text("Compare all ${transport.uppercase()} resolvers", fontWeight = FontWeight.Bold) }
+                if (compareBusy) Text("Asking every resolver…", color = NxMuted, fontSize = 12.sp)
+            }
+        }
+        if (compareRows.isNotEmpty()) {
+            item {
+                FxCard {
+                    Text("Compare all — ${compareRows.size} resolvers", fontWeight = FontWeight.Bold)
+                    compareRows.forEach { row ->
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(row.optString("provider"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                Text(
+                                    row.optString("status").ifBlank { "no answer" },
+                                    color = if (row.optString("error").isBlank()) NxGreen else NxRed,
+                                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                )
+                                Text("  %.0f ms".format(row.optDouble("ms", 0.0)), color = NxMuted, fontSize = 12.sp)
+                            }
+                            val vals = row.optJSONArray("values")
+                            if (vals != null && vals.length() > 0) {
+                                Text(
+                                    (0 until vals.length()).joinToString(", ") { vals.optString(it) },
+                                    color = NxMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                            if (row.optString("error").isNotBlank()) {
+                                Text(row.optString("error"), color = NxRed, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
         result?.let { res ->

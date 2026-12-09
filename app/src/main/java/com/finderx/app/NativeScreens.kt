@@ -17,6 +17,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -186,7 +188,7 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Tools", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("Tools", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Text(
                         "Native screens call the same FinderX engine directly — no terminal.",
                         color = NxMuted, fontSize = 13.sp,
@@ -265,7 +267,6 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
                 }
             }
         }
-        }
     }
 }
 
@@ -285,8 +286,8 @@ fun NativeToolScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             TextButton(onClick = onBack) { Text("‹ Tools", color = NxGreen) }
-            ToolIcon(tool.icon, size = 34)
-            Text(tool.title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            ToolIcon(tool.icon, size = 40)
+            Text(tool.title, fontWeight = FontWeight.Bold, fontSize = 21.sp)
         }
         val openScanner = { onOpenTool(ALL_TOOLS.first { it.id == "scan" }) }
         when (tool.id) {
@@ -347,11 +348,11 @@ private fun PlaceholderNative(onOpenConsole: () -> Unit) {
 internal fun FxCard(content: @Composable ColumnScope.() -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = NxSurface),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
         border = BorderStroke(1.dp, NxBorder),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             content()
         }
     }
@@ -384,11 +385,11 @@ internal fun FxField(
             cursorBrush = SolidColor(NxGreen),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(NxSurfaceHi)
-                .border(1.dp, NxBorder, RoundedCornerShape(14.dp)),
+                .border(1.dp, NxBorder, RoundedCornerShape(18.dp)),
             decorationBox = { inner ->
-                Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                     if (value.isEmpty() && placeholder.isNotBlank()) {
                         Text(placeholder, color = NxMuted, fontSize = 13.sp)
                     }
@@ -539,6 +540,7 @@ internal fun formatEta(totalSec: Int): String = when {
     else -> "${totalSec}s"
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScanNative() {
     val api = rememberApi()
@@ -565,7 +567,8 @@ private fun ScanNative() {
     var paused by remember { mutableStateOf(false) }
     var redirects by remember { mutableStateOf(0) }
     var otherCount by remember { mutableStateOf(0) }
-    var feed by remember { mutableStateOf<List<String>>(emptyList()) }
+    var recent by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var resultTab by remember { mutableStateOf("Hits") }
     var redirectSummary by remember { mutableStateOf("") }
     var checkpoint by remember { mutableStateOf<JSONObject?>(null) }
     var etaSec by remember { mutableStateOf(-1) }
@@ -579,9 +582,9 @@ private fun ScanNative() {
             hitsCount = p.optInt("hits_count"); errors = p.optInt("errors")
             paused = p.optBoolean("paused")
             redirects = p.optInt("redirects"); otherCount = p.optInt("other")
-            val feedArr = p.optJSONArray("feed")
-            if (feedArr != null) {
-                feed = (0 until feedArr.length()).map { feedArr.optString(it) }
+            val recentArr = p.optJSONArray("recent")
+            if (recentArr != null) {
+                recent = (0 until recentArr.length()).map { recentArr.getJSONObject(it) }
             }
             val rt = p.optJSONObject("redirect_targets")
             redirectSummary = if (rt != null && rt.length() > 0) {
@@ -664,11 +667,34 @@ private fun ScanNative() {
                     }) { Text("Paste", fontSize = 12.sp) }
                     TextButton(onClick = { targets = "" }) { Text("Clear", fontSize = 12.sp) }
                 }
+                val cidrIp = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b""")
+                    .find(targets)?.value
+                if (cidrIp != null) {
+                    Text("Expand $cidrIp as a block:", color = NxMuted, fontSize = 12.sp)
+                    FlowChips(
+                        listOf("/32 host", "/24", "/22", "/20", "/16", "/8"),
+                        emptySet(),
+                    ) { picked ->
+                        val prefix = picked.first().substringBefore(" ")
+                        val lines = targets.lines().toMutableList()
+                        val idx = lines.indexOfFirst { it.contains(cidrIp) }
+                        if (idx >= 0) {
+                            lines[idx] = lines[idx].replace(
+                                Regex("""(\b(?:\d{1,3}\.){3}\d{1,3})(/\d{1,2})?\b"""),
+                                "$cidrIp$prefix",
+                            )
+                            targets = lines.joinToString("\n")
+                        }
+                    }
+                }
                 Text("Protocols — ${selected.size} selected", color = NxMuted, fontSize = 12.sp)
                 FlowChips(PROTOCOLS, selected, multi = true) { picked -> selected = picked }
                 Text("Threads — ${threads.toInt()}", color = NxMuted, fontSize = 12.sp)
                 Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..200f)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Button(
                         onClick = {
                             error = null
@@ -690,7 +716,8 @@ private fun ScanNative() {
                         },
                         enabled = !running && targets.isNotBlank() && selected.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = Color.Black),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.height(50.dp),
                     ) { Text("Start scan", fontWeight = FontWeight.Bold) }
                     if (running) {
                         OutlinedButton(onClick = {
@@ -778,7 +805,7 @@ private fun ScanNative() {
                     if (paused) {
                         Text("Paused — progress is saved; Resume continues where it stopped.", color = NxAmber, fontSize = 12.sp)
                     }
-                    if (feed.isNotEmpty() || redirects > 0 || otherCount > 0) {
+                    if (recent.isNotEmpty() || redirects > 0 || otherCount > 0) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
                                 "Hits $hitsCount",
@@ -800,14 +827,86 @@ private fun ScanNative() {
                                 color = NxMuted, fontSize = 11.sp,
                             )
                         }
-                        Text("Live responses — every check, not only hits", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        feed.take(15).forEach { line ->
-                            Text(line, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = NxMuted, maxLines = 1)
+                    }
+                }
+            }
+        }
+        if (hits.isNotEmpty() || recent.isNotEmpty()) {
+            item {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .background(NxSurfaceHi)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf("Hits", "Responses").forEach { tab ->
+                        val active = resultTab == tab
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) NxGreen else Color.Transparent)
+                                .clickable { resultTab = tab }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                if (tab == "Hits") "Hits ($hitsCount)" else "Responses (${recent.size})",
+                                fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                                color = if (active) Color.Black else NxMuted,
+                            )
                         }
                     }
                 }
             }
         }
+        if (resultTab == "Responses") {
+            items(recent) { row ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = NxSurface),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, NxBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    row.optString("scheme").uppercase(),
+                                    color = NxGreen, fontWeight = FontWeight.Bold, fontSize = 11.sp,
+                                )
+                                Text(
+                                    row.optString("host"),
+                                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                                )
+                            }
+                            val prov = row.optString("provider")
+                            if (prov.isNotBlank()) {
+                                Text(prov, color = NxMuted, fontSize = 11.sp)
+                            }
+                        }
+                        val kind = row.optString("kind")
+                        Text(
+                            row.optString("code"),
+                            fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                            color = when (kind) {
+                                "hit" -> NxGreen
+                                "redirect" -> NxAmber
+                                "error" -> NxRed
+                                else -> NxMuted
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (resultTab == "Hits") {
         items(hits) { h ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = NxSurface),
@@ -848,6 +947,7 @@ private fun ScanNative() {
                     Text(bits.joinToString(" · "), color = NxMuted, fontSize = 12.sp)
                 }
             }
+        }
         }
     }
 }
@@ -932,6 +1032,7 @@ private fun DnsLookupNative() {
                 }
             }
         }
+        }
     }
 }
 
@@ -943,41 +1044,45 @@ private fun DnsLookupNative() {
 
 /** Simple wrapping chip row used by the method picker. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun FlowChips(
     options: List<String>,
     selected: Set<String>,
     multi: Boolean = false,
     onPick: (Set<String>) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.chunked(5).forEach { rowOptions ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowOptions.forEach { opt ->
-                    val isSel = opt in selected
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (isSel) NxGreen else NxSurfaceHi)
-                            .border(1.dp, if (isSel) NxGreen else NxBorder, RoundedCornerShape(50))
-                            .clickable {
-                                onPick(
-                                    if (multi) {
-                                        if (isSel) selected - opt else selected + opt
-                                    } else {
-                                        setOf(opt)
-                                    }
-                                )
+    // FlowRow, not fixed chunked rows: a fixed 5-per-row grid squeezed
+    // chips into letter-by-letter columns on narrow phones (his OPENDNS
+    // screenshot). Chips now keep their natural width and wrap whole.
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { opt ->
+            val isSel = opt in selected
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isSel) NxGreen else NxSurfaceHi)
+                    .border(1.dp, if (isSel) NxGreen else NxBorder, RoundedCornerShape(50))
+                    .clickable {
+                        onPick(
+                            if (multi) {
+                                if (isSel) selected - opt else selected + opt
+                            } else {
+                                setOf(opt)
                             }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            opt.uppercase(),
-                            fontSize = 12.sp,
-                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSel) Color.Black else Color(0xFFE6E6E6),
                         )
                     }
-                }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    opt.uppercase(),
+                    fontSize = 12.sp,
+                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSel) Color.Black else Color(0xFFE6E6E6),
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -1286,7 +1391,10 @@ private fun PortScanNative() {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 FlowChips(listOf("TCP", "UDP"), setOf(if (udp) "UDP" else "TCP")) { udp = it.first() == "UDP" }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Button(
                         onClick = {
                             error = null
