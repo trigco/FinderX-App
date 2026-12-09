@@ -85,10 +85,11 @@ object TlsChain {
             "Data encipherment", "Key agreement", "Certificate signing",
             "CRL signing", "Encipher only", "Decipher only",
         )
-        val usages = cert.keyUsage
-            ?.mapIndexedNotNull { i, set -> if (set) keyUsageNames.getOrNull(i) else null }
-            ?.joinToString(", ")
-            .orEmpty()
+        val usages = cert.keyUsage?.let { ku ->
+            keyUsageNames.indices
+                .filter { i -> i < ku.size && ku[i] }
+                .joinToString(", ") { keyUsageNames[it] }
+        }.orEmpty()
         val sans = try {
             cert.subjectAlternativeNames
                 ?.mapNotNull { pair -> pair.getOrNull(1)?.toString() }

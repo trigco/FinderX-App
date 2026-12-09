@@ -24,6 +24,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -184,7 +185,6 @@ class MainActivity : ComponentActivity() {
 
 private enum class Tab { Home, Tools, Console, Settings }
 
-@Composable
 /** Shown when the APK was re-signed with a foreign key (a modified copy):
  * the engine package is bound to the original signature and will not
  * load, so the app stops here with an honest explanation. */
@@ -209,6 +209,7 @@ private fun TamperedScreen() {
     }
 }
 
+@Composable
 private fun FinderApp() {
     val context = LocalContext.current
     val startRoute = remember { FinderSession.pendingRoute.also { FinderSession.pendingRoute = null } }
