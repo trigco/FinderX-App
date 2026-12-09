@@ -137,7 +137,7 @@ internal fun DnsTestNative() {
     ) {
         item {
             FxCard {
-                Text("Inspect a resolver", color = NxText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Inspect a resolver", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "Any IP or hostname — one tap tells you if a DNS server is answering there.",
                     color = NxMuted, fontSize = 12.sp,
@@ -172,7 +172,7 @@ internal fun DnsTestNative() {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column {
-                                Text(row.optString("ip"), color = NxText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+                                Text(row.optString("ip"), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
                                 val lbl = row.optString("label")
                                 if (lbl.isNotBlank()) Text(lbl, color = NxMuted, fontSize = 11.sp)
                             }
