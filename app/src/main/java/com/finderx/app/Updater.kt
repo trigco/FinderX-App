@@ -107,9 +107,25 @@ object Updater {
             out
         }
 
-    /** Opens the system installer. Returns false when the user first has
-     *  to allow "install unknown apps" for FinderX (settings opened). */
-    fun install(ctx: Context, file: File): Boolean {
+    // ---------------------------------------------------------------
+    // Installer choice (Settings): "custom" drives the install through
+    // a PackageInstaller session inside the app (own progress, results
+    // and failure reasons come back to us); "system" hands the APK to
+    // the phone's installer UI like before. Custom is the default.
+    // ---------------------------------------------------------------
+    fun installerMode(ctx: Context): String =
+        ctx.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE)
+            .getString("installer_mode", "custom") ?: "custom"
+
+    fun setInstallerMode(ctx: Context, mode: String) {
+        ctx.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE)
+            .edit().putString("installer_mode", mode).apply()
+    }
+
+    /** Installs the downloaded APK with the chosen installer. Returns
+     *  false when the user first has to allow "install unknown apps"
+     *  for FinderX (settings opened). */
+    fun install(ctx: Context, file: File, buildCode: Int = 0): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !ctx.packageManager.canRequestPackageInstalls()
         ) {
@@ -121,6 +137,53 @@ object Updater {
             ctx.startActivity(intent)
             return false
         }
+        if (installerMode(ctx) == "system") return installLegacy(ctx, file)
+        return try {
+            installSession(ctx, file, buildCode)
+        } catch (e: Exception) {
+            installLegacy(ctx, file)
+        }
+    }
+
+    private fun installSession(ctx: Context, file: File, buildCode: Int): Boolean {
+        val installer = ctx.packageManager.packageInstaller
+        val params = android.content.pm.PackageInstaller.SessionParams(
+            android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL,
+        )
+        params.setAppPackageName(ctx.packageName)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Self-update: lets Android skip the extra confirmation on
+            // versions that allow it; older versions still confirm.
+            params.setRequireUserAction(
+                android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED,
+            )
+        }
+        val sessionId = installer.createSession(params)
+        val session = installer.openSession(sessionId)
+        try {
+            session.openWrite("finderx.apk", 0, file.length()).use { out ->
+                file.inputStream().use { it.copyTo(out) }
+                session.fsync(out)
+            }
+            val intent = Intent(ctx, InstallReceiver::class.java).apply {
+                action = "com.finderx.app.INSTALL_STATUS"
+                putExtra("build_code", buildCode)
+            }
+            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    android.app.PendingIntent.FLAG_MUTABLE
+                } else {
+                    0
+                }
+            val pending = android.app.PendingIntent.getBroadcast(ctx, sessionId, intent, flags)
+            session.commit(pending.intentSender)
+        } finally {
+            session.close()
+        }
+        return true
+    }
+
+    private fun installLegacy(ctx: Context, file: File): Boolean {
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")

@@ -467,7 +467,7 @@ private fun FinderApp() {
                                 updatePct = 0
                                 val file = Updater.download(context, pendingInfo) { pct -> updatePct = pct }
                                 updatePct = -1
-                                if (Updater.install(context, file)) {
+                                if (Updater.install(context, file, pendingInfo.code)) {
                                     updateDismissed = true
                                 }
                             } catch (e: Exception) {
@@ -1253,7 +1253,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                                     downloadPct = 0
                                     val file = Updater.download(context, info) { pct -> downloadPct = pct }
                                     downloadPct = -1
-                                    if (!Updater.install(context, file)) {
+                                    if (!Updater.install(context, file, info.code)) {
                                         updateState = "Allow “install unknown apps” for FinderX, then tap Update again"
                                     }
                                 } catch (e: Exception) {
@@ -1279,6 +1279,36 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                 pendingUpdate?.notes?.takeIf { it.isNotBlank() }?.let { n ->
                     Text(n, color = NxInk, fontSize = 13.sp)
                 }
+                // Installer choice: custom (in-app session) or system.
+                var installerMode by remember { mutableStateOf(Updater.installerMode(context)) }
+                Text("Installer", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("custom" to "Custom", "system" to "System").forEach { (mode, label) ->
+                        val active = installerMode == mode
+                        val inter = remember { MutableInteractionSource() }
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) FinderGreen else NxSurfaceHi)
+                                .border(1.dp, if (active) FinderGreen else NxBorder, RoundedCornerShape(50))
+                                .pressScale(inter)
+                                .clickable(interactionSource = inter, indication = null) {
+                                    installerMode = mode
+                                    Updater.setInstallerMode(context, mode)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Text(label, color = if (active) NxOnAccent else NxInk, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        }
+                    }
+                }
+                FxCaption(
+                    if (installerMode == "custom") {
+                        "Custom: the install runs inside FinderX — progress here, and if it fails you see the reason here too."
+                    } else {
+                        "System: the APK is handed to your phone's own installer, like any sideloaded app."
+                    }
+                )
             }
         }
 
