@@ -841,13 +841,13 @@ private fun ScanNative() {
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionChip(R.drawable.ic_paste, "Paste") {
                         clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let { pasted ->
                             targets = if (targets.isBlank()) pasted else targets.trimEnd() + "\n" + pasted
                         }
-                    }) { Text("Paste", fontSize = 12.sp) }
-                    TextButton(onClick = { targets = "" }) { Text("Clear", fontSize = 12.sp) }
+                    }
+                    ActionChip(R.drawable.ic_close, "Clear") { targets = "" }
                 }
                 val cidrIp = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b""")
                     .find(targets)?.value
@@ -913,7 +913,7 @@ private fun ScanNative() {
                         }
                     }
                     if (hits.isNotEmpty()) {
-                        OutlinedButton(onClick = {
+                        ActionChip(R.drawable.ic_share, "Share hits") {
                             val text = hits.joinToString("\n") { h ->
                                 "%s %s %s %s".format(
                                     h.optString("host"), h.optString("scheme"),
@@ -926,12 +926,12 @@ private fun ScanNative() {
                                 putExtra(Intent.EXTRA_TEXT, text)
                             }
                             ctx.startActivity(Intent.createChooser(intent, "Scan results").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }) { Text("Share hits") }
+                        }
                     }
                 }
                 if (hits.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionChip(R.drawable.ic_copy, "Copy all") {
                             val text = hits.joinToString("\n") { h ->
                                 "%s://%s:%s %s %s".format(
                                     h.optString("scheme"), h.optString("host"), h.optString("port"),
@@ -941,9 +941,9 @@ private fun ScanNative() {
                             }
                             clipboard.setText(AnnotatedString(text))
                             toastCopied(ctx)
-                        }) { Text("Copy all", fontSize = 12.sp) }
+                        }
                         listOf("txt", "json", "csv").forEach { fmt ->
-                            TextButton(onClick = {
+                            ActionChip(R.drawable.ic_export, "Export .$fmt") {
                                 scope.launch {
                                     val res = api("scan_export", arrayOf(fmt))
                                     if (res.optBoolean("ok")) {
@@ -954,7 +954,7 @@ private fun ScanNative() {
                                         error = res.optString("error", "export failed")
                                     }
                                 }
-                            }) { Text("Export .${fmt}", fontSize = 12.sp) }
+                            }
                         }
                     }
                     Text("Tap a result to copy it. Exports are written by the engine into the results folder and can also be shared from Settings → Data.",
@@ -986,17 +986,20 @@ private fun ScanNative() {
                     if (recent.isNotEmpty() || redirects > 0 || otherCount > 0) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
-                                "Hits $hitsCount",
-                                "Redirects $redirects",
-                                "Other $otherCount",
-                                "Errors $errors",
-                            ).forEach { label ->
+                                Triple("Hits $hitsCount", NxGreen, 0.16f),
+                                Triple("Redirects $redirects", NxAmber, 0.16f),
+                                Triple("Other $otherCount", NxInk, 0.10f),
+                                Triple("Errors $errors", NxRed, 0.16f),
+                            ).forEach { (label, tint, alpha) ->
                                 Box(
                                     Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(NxSurfaceHi)
+                                        .background(tint.copy(alpha = alpha))
+                                        .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(50))
                                         .padding(horizontal = 10.dp, vertical = 4.dp),
-                                ) { Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                ) {
+                                    Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tint)
+                                }
                             }
                         }
                         if (redirectSummary.isNotBlank()) {
@@ -1081,21 +1084,12 @@ private fun ScanNative() {
                                     }
                                 }
                             }
-                            val kind = row.optString("kind")
-                            if (kind == "hit" && row.optString("code") == "200") {
-                                VerifiedBadge()
-                            } else {
-                            Text(
-                                shortOutcome(row.optString("code")),
-                                fontWeight = FontWeight.Medium, fontSize = 11.5.sp,
-                                color = when (kind) {
-                                    "hit" -> NxGreen
-                                    "redirect" -> NxAmber
-                                    "error" -> NxRed
-                                    else -> NxMuted
-                                },
-                            )
-                            }
+                        }
+                        val kind = row.optString("kind")
+                        if (kind == "hit" && row.optString("code") == "200") {
+                            VerifiedBadge()
+                        } else {
+                            StatusPill(shortOutcome(row.optString("code")), kind)
                         }
                     }
                 }
@@ -1326,6 +1320,50 @@ fun VerifiedBadge() {
             fontSize = 8.5.sp,
             letterSpacing = 0.8.sp,
         )
+    }
+}
+
+/** Small tonal pill for a scan outcome, tinted by kind - sits at the
+ *  right edge of a response row like the Hits tab's code chip. */
+@Composable
+fun StatusPill(label: String, kind: String) {
+    val c = when (kind) {
+        "hit" -> NxGreen
+        "redirect" -> NxAmber
+        "error" -> NxRed
+        else -> NxMuted
+    }
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(c.copy(alpha = 0.15f))
+            .border(1.dp, c.copy(alpha = 0.4f), RoundedCornerShape(50))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+    ) {
+        Text(label, color = c, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+/** A real tappable chip for small actions (Paste, Copy, Export,
+ *  Share): tonal pill + icon + label, so nobody has to guess that a
+ *  bare word is a button. Colours come from the theme roles, so it
+ *  follows every palette and dynamic colour. */
+@Composable
+fun ActionChip(icon: Int, label: String, onClick: () -> Unit) {
+    val inter = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(NxSurfaceHi)
+            .border(1.dp, NxBorder, RoundedCornerShape(50))
+            .pressScale(inter)
+            .clickable(interactionSource = inter, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = NxInk, modifier = Modifier.size(14.dp))
+        Text(label, color = NxInk, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, maxLines = 1)
     }
 }
 

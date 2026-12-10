@@ -1,4 +1,4 @@
-What's new in FinderX 1.2.0
-• The installer is now universal: besides .apk it installs split bundles — .apks, .xapk and .apkm — with the base and all splits installed together in one session, and XAPK expansion (OBB) files placed automatically.
-• The installer screen shows bundle parts and total size before you install.
-• Includes the own-installer screen from 1.1.0 and everything before it.
+What's new in FinderX 1.2.1
+• Responses rows: the status is now a proper pill at the right edge (like Hits) — "Timeout", "301", the verified badge — no longer a loose line underneath.
+• Paste, Clear, Copy all, Export and Share are now real icon chips you can recognise as buttons, and the export chips wrap instead of breaking ("Export .csv" stays whole).
+• The Hits / Redirects / Other / Errors stat tags each get their own tinted background so they stand out from the page — all colours follow your theme (Material 3 roles).
