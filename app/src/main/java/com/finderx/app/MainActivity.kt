@@ -563,7 +563,6 @@ private fun FinderApp() {
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
                 color = FinderSurface,
-                border = BorderStroke(1.dp, NxBorder),
             ) {
                 Row(
                     Modifier
