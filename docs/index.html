@@ -124,7 +124,7 @@
     <h1>Finder<span class="x">X</span></h1>
     <p class="tagline">Network reconnaissance, rebuilt as a premium Android app. Sweep ranges in seconds, interrogate any DNS resolver, and see the CDN, server and provider behind every address — separately, honestly.</p>
     <div class="hero-badges">
-      <span class="badge">LATEST BUILD <em id="buildBadge">—</em></span>
+      <span class="badge">LATEST VERSION <em id="buildBadge">—</em></span>
       <span class="badge">ANDROID <em>8.0+</em></span>
       <span class="badge">FREE · <em>NO ACCOUNT</em></span>
     </div>
@@ -134,7 +134,7 @@
         <div class="arch">ARM64-V8A · 64-BIT</div>
         <h3>FinderX for modern phones</h3>
         <p>For almost every phone from the last several years — Samsung, Xiaomi, Vivo, Oppo, Pixel and more.</p>
-        <div class="meta"><span>SIZE <b>≈ 33 MB</b></span><span>BUILD <b class="buildNum">—</b></span></div>
+        <div class="meta"><span>SIZE <b>≈ 33 MB</b></span><span>VERSION <b class="buildNum">—</b></span></div>
         <a class="btn" href="/download/arm64">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10.8M12 14.8l-4.2-4.2M12 14.8l4.2-4.2M4.5 19.5h15"/></svg>
           Download APK
@@ -144,7 +144,7 @@
         <div class="arch">ARMEABI-V7A · 32-BIT</div>
         <h3>FinderX for older phones</h3>
         <p>For older or budget devices with a 32-bit processor. Same engine, same features — built for legacy hardware.</p>
-        <div class="meta"><span>SIZE <b>≈ 28 MB</b></span><span>BUILD <b class="buildNum">—</b></span></div>
+        <div class="meta"><span>SIZE <b>≈ 28 MB</b></span><span>VERSION <b class="buildNum">—</b></span></div>
         <a class="btn" href="/download/arm32">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10.8M12 14.8l-4.2-4.2M12 14.8l4.2-4.2M4.5 19.5h15"/></svg>
           Download APK
@@ -193,10 +193,11 @@
   fetch('/latest.json')
     .then(r => r.json())
     .then(j => {
-      if (j.versionName) document.getElementById('navVersion').textContent = j.versionName;
-      if (j.versionCode) {
-        document.getElementById('buildBadge').textContent = 'BUILD ' + j.versionCode;
-        document.querySelectorAll('.buildNum').forEach(e => e.textContent = j.versionCode);
+      var vn = (j.versionName && !/build/i.test(j.versionName)) ? j.versionName : null;
+      if (vn) {
+        document.getElementById('navVersion').textContent = 'v' + vn;
+        document.getElementById('buildBadge').textContent = 'v' + vn;
+        document.querySelectorAll('.buildNum').forEach(e => e.textContent = vn);
       }
     })
     .catch(() => { document.getElementById('buildBadge').textContent = 'LATEST'; });
