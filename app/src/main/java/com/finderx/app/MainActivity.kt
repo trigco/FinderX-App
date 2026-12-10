@@ -552,32 +552,21 @@ private fun FinderApp() {
     Scaffold(
         containerColor = NxBg,
         bottomBar = {
-            // Floating navigation sheet: rounded, bordered and lifted
-            // off the page instead of a flat full-width bar. The outer
-            // Box consumes the system navigation inset first, then
-            // adds its own breathing room - so the sheet stays clear
-            // of the gesture pill on gesture phones and above the
-            // buttons on three-button phones alike. On wide screens
-            // the sheet is capped and centred instead of stretching.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(NxBg)
-                    .navigationBarsPadding()
-                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
-                contentAlignment = Alignment.Center,
+            // Docked navigation sheet: flat and full-width like the
+            // classic bar, but with the top corners rounded like a
+            // bottom sheet. The sheet's background runs to the very
+            // bottom edge of the screen; only its content is lifted
+            // by the system navigation inset, so the items stay
+            // clear of the gesture pill on gesture phones and above
+            // the buttons on three-button phones alike.
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                color = FinderSurface,
+                border = BorderStroke(1.dp, NxBorder),
             ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 580.dp),
-                    shape = RoundedCornerShape(30.dp),
-                    color = FinderSurface,
-                    border = BorderStroke(1.dp, NxBorder),
-                    shadowElevation = 14.dp,
-                ) {
-                    Row(
                         Modifier
+                            .navigationBarsPadding()
                             .height(72.dp)
                             .padding(horizontal = 8.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -619,7 +608,6 @@ private fun FinderApp() {
                             tab = Tab.Settings
                         }
                     }
-                }
             }
         },
     ) { padding ->

@@ -1,4 +1,3 @@
-What's new in FinderX 1.3.3
-• DPI probe fixed (engine 6.0.47): the verdict now uses a stable canary name (dns.google — the same two IPs worldwide) instead of google.com, whose answers rotate per query and change by location. That rotation caused false DPI ✗ results, e.g. 8.8.8.8 over WiFi. The DoH answer key is also cached for two minutes, so big scans stay fast.
-• FinderX Installer polished: a branded header with a UNIVERSAL pill, app details in their own card with the version as a pill, a What's new card with a proper heading, and Not now is now a clear outlined button.
-• Includes 1.3.2: the bottom navigation is a floating rounded sheet — padded, bordered, shadowed, gesture-navigation safe, and centred with a capped width on wide screens.
+What's new in FinderX 1.3.4
+• Bottom navigation, corrected: no longer floating — it is a flat, full-width docked sheet with rounded top corners, like a bottom sheet sitting on the screen edge. Still gesture-navigation safe: the content lifts above the gesture pill or the three-button bar.
+• Includes everything from 1.3.3: the DPI canary fix (engine 6.0.47 — no more false DPI ✗ for healthy servers like 8.8.8.8) and the polished FinderX Installer (branded header, app card with version pill, What's new heading, clear Not now button).
