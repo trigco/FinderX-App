@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -56,7 +57,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -86,7 +89,10 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -247,7 +253,10 @@ class MainActivity : ComponentActivity() {
      *  text (an IP/domain picked in another app) straight into the Scanner. */
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
-        intent.getStringExtra("route")?.let { FinderSession.pendingRoute = it }
+        intent.getStringExtra("route")?.let { route ->
+            FinderSession.pendingRoute = route
+            if (route == "update") UpdatePrompt.requested++
+        }
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let {
                 FinderSession.pendingText = it.trim()
@@ -258,6 +267,12 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab { Home, Tools, Console, Settings }
+
+/** Incremented when the update notification is tapped while the app
+ * is already running, so FinderApp re-checks and opens the sheet. */
+private object UpdatePrompt {
+    var requested by mutableIntStateOf(0)
+}
 
 /** One destination in the floating bottom navigation sheet. The
  * selected item gets a soft accent indicator behind its icon; the
@@ -313,6 +328,308 @@ private fun FinderNavItem(
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
         )
+    }
+}
+
+/**
+ * The update sheet: a Material 3 bottom sheet - docked, rounded top
+ * corners, drag handle, the same sheet language as the bottom nav -
+ * over a dimmed, blurred app background. Logo with a verified badge,
+ * the full What's new list, download progress inside the sheet, and
+ * Download / Later pills pinned at the bottom. Swipe down or Later
+ * snoozes it for a day; the notification remains as the reminder.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UpdateSheet(
+    info: Updater.Info,
+    currentName: String,
+    pct: Int,
+    error: String?,
+    onDownload: () -> Unit,
+    onLater: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val notesBody = remember(info.notes) {
+        info.notes.lineSequence()
+            .dropWhile { it.trim().startsWith("What's new") }
+            .joinToString("\n").trim()
+            .ifBlank { "A newer FinderX build is ready." }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onLater,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+        containerColor = NxSurface,
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(top = 10.dp, bottom = 2.dp)
+                    .size(width = 44.dp, height = 5.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(NxBorder),
+            )
+        },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    Box(
+                        Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(AppThemeState.accentSoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_brand),
+                            contentDescription = null,
+                            tint = FinderGreen,
+                            modifier = Modifier.size(38.dp),
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 5.dp, y = 5.dp)
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(NxSurface)
+                            .padding(2.5.dp)
+                            .clip(CircleShape)
+                            .background(FinderGreen),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_check),
+                            contentDescription = "Verified",
+                            tint = NxOnAccent,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        "FinderX ${info.name}",
+                        fontFamily = ManropeFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 22.sp,
+                        color = NxInk,
+                    )
+                    Text(
+                        "A new update is ready",
+                        fontFamily = ManropeFamily,
+                        fontSize = 13.sp,
+                        color = NxMuted,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(NxSurfaceHi)
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                if (currentName.isNotBlank()) {
+                                    "v$currentName \u2192 v${info.name}"
+                                } else {
+                                    "v${info.name}"
+                                },
+                                fontFamily = ManropeFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                color = NxMuted,
+                            )
+                        }
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(AppThemeState.accentSoft)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_check),
+                                contentDescription = null,
+                                tint = FinderGreen,
+                                modifier = Modifier.size(10.dp),
+                            )
+                            Text(
+                                "VERIFIED",
+                                fontFamily = ManropeFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 9.5.sp,
+                                letterSpacing = 0.8.sp,
+                                color = FinderGreen,
+                            )
+                        }
+                    }
+                }
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(NxSurfaceHi)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(AppThemeState.accentSoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_sparkle),
+                            contentDescription = null,
+                            tint = FinderGreen,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Text(
+                        "What's new",
+                        fontFamily = ManropeFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        color = NxInk,
+                    )
+                }
+                Text(
+                    notesBody,
+                    fontFamily = ManropeFamily,
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp,
+                    color = NxInk.copy(alpha = 0.88f),
+                    modifier = Modifier
+                        .heightIn(max = 230.dp)
+                        .verticalScroll(rememberScrollState()),
+                )
+            }
+            if (pct >= 0) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Downloading update\u2026",
+                            fontFamily = ManropeFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = NxMuted,
+                        )
+                        Text(
+                            "$pct%",
+                            fontFamily = ManropeFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            color = FinderGreen,
+                        )
+                    }
+                    WavyProgress(pct / 100f, Modifier.fillMaxWidth())
+                }
+            } else if (error != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_close),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        error,
+                        fontFamily = ManropeFamily,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            val laterInteraction = remember { MutableInteractionSource() }
+            val downloadInteraction = remember { MutableInteractionSource() }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onLater,
+                    interactionSource = laterInteraction,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.2.dp, NxBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = NxInk),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(54.dp)
+                        .pressScale(laterInteraction),
+                ) {
+                    Text(
+                        if (pct >= 0) "Hide" else "Later",
+                        fontFamily = ManropeFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    )
+                }
+                Button(
+                    onClick = onDownload,
+                    enabled = pct < 0,
+                    interactionSource = downloadInteraction,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FinderGreen,
+                        contentColor = NxOnAccent,
+                        disabledContainerColor = FinderGreen.copy(alpha = 0.45f),
+                        disabledContentColor = NxOnAccent,
+                    ),
+                    modifier = Modifier
+                        .weight(1.6f)
+                        .height(54.dp)
+                        .pressScale(downloadInteraction),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_download),
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        when {
+                            pct >= 0 -> "Downloading $pct%"
+                            error != null -> "Retry download"
+                            else -> "Download"
+                        },
+                        fontFamily = ManropeFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                    )
+                }
+            }
+            Text(
+                "Installs over this app \u2014 data and settings stay.",
+                fontFamily = ManropeFamily,
+                fontSize = 11.5.sp,
+                color = NxMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -466,14 +783,14 @@ private fun FinderApp() {
         mutableStateOf(
             when (startRoute) {
                 "console" -> Tab.Console
-                null -> Tab.Home
+                "update", null -> Tab.Home
                 else -> Tab.Tools
             }
         )
     }
     var toolRoute by remember {
         mutableStateOf(
-            startRoute?.takeIf { it != "console" }?.let { route ->
+            startRoute?.takeIf { it != "console" && it != "update" }?.let { route ->
                 ALL_TOOLS.firstOrNull { it.id == route }
             }
         )
@@ -491,65 +808,93 @@ private fun FinderApp() {
     // download when a newer build exists on GitHub Releases.
     val appScope = rememberCoroutineScope()
     var foundUpdate by remember { mutableStateOf<Updater.Info?>(null) }
-    var updateDismissed by remember { mutableStateOf(false) }
+    var showUpdate by remember { mutableStateOf(false) }
     var updatePct by remember { mutableStateOf(-1) }
-    LaunchedEffect(Unit) {
-        val last = prefs.getLong("last_update_check", 0)
-        if (System.currentTimeMillis() - last > 12 * 3600 * 1000) {
-            prefs.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
-            try {
-                foundUpdate = Updater.check(context)
-            } catch (e: Exception) {
-                // offline or no release yet — stay silent
-            }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var handledUpdateRequests by remember { mutableIntStateOf(UpdatePrompt.requested) }
+
+    suspend fun runUpdateCheck(forced: Boolean) {
+        prefs.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
+        val info = try {
+            Updater.check(context)
+        } catch (e: Exception) {
+            null // offline or no release yet - stay silent
+        } ?: return
+        foundUpdate = info
+        val snoozed = info.code == prefs.getInt("update_snoozed_code", 0) &&
+            System.currentTimeMillis() - prefs.getLong("update_snoozed_ts", 0) < 24 * 3600 * 1000
+        if (forced || !snoozed) {
+            showUpdate = true
+        } else {
+            // Snoozed earlier: the notification is the reminder.
+            Updater.notifyUpdate(context, info)
         }
     }
+
+    LaunchedEffect(Unit) {
+        val last = prefs.getLong("last_update_check", 0)
+        if (startRoute == "update" || System.currentTimeMillis() - last > 12 * 3600 * 1000) {
+            runUpdateCheck(forced = startRoute == "update")
+        }
+    }
+    LaunchedEffect(UpdatePrompt.requested) {
+        if (UpdatePrompt.requested <= handledUpdateRequests) return@LaunchedEffect
+        handledUpdateRequests = UpdatePrompt.requested
+        runUpdateCheck(forced = true)
+    }
+
+    val blurRadius by animateFloatAsState(
+        targetValue = if (showUpdate) 14f else 0f,
+        animationSpec = tween(350),
+        label = "updateSheetBlur",
+    )
     val pendingInfo = foundUpdate
-    if (pendingInfo != null && !updateDismissed) {
-        AlertDialog(
-            onDismissRequest = { updateDismissed = true },
-            title = { FxCardTitle("Update available — FinderX ${pendingInfo.name}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        if (updatePct >= 0) {
-                            "Downloading… $updatePct%"
-                        } else {
-                            pendingInfo.notes.ifBlank { "A newer FinderX build is ready. It installs over this app — data and settings stay." }
+    if (pendingInfo != null && showUpdate) {
+        UpdateSheet(
+            info = pendingInfo,
+            currentName = Updater.currentName(context),
+            pct = updatePct,
+            error = updateError,
+            onDownload = {
+                if (updatePct < 0) {
+                    appScope.launch {
+                        updateError = null
+                        try {
+                            updatePct = 0
+                            val file = Updater.download(context, pendingInfo) { pct ->
+                                updatePct = pct
+                            }
+                            updatePct = -1
+                            Updater.install(context, file, pendingInfo.name, pendingInfo.notes)
+                            showUpdate = false
+                        } catch (e: Exception) {
+                            updatePct = -1
+                            updateError =
+                                "Download failed - check your connection and try again."
                         }
-                    )
-                    if (updatePct >= 0) {
-                        WavyProgress(updatePct / 100f, Modifier.fillMaxWidth())
                     }
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        appScope.launch {
-                            try {
-                                updatePct = 0
-                                val file = Updater.download(context, pendingInfo) { pct -> updatePct = pct }
-                                updatePct = -1
-                                if (Updater.install(context, file, pendingInfo.name, pendingInfo.notes)) {
-                                    updateDismissed = true
-                                }
-                            } catch (e: Exception) {
-                                updatePct = -1
-                                updateDismissed = true
-                            }
-                        }
-                    },
-                ) { Text("Update now", color = FinderGreen, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { updateDismissed = true }) { Text("Later") }
+            onLater = {
+                showUpdate = false
+                if (updatePct < 0) {
+                    // Snooze the sheet for a day; the notification
+                    // stays as the reminder and reopens the sheet.
+                    prefs.edit()
+                        .putInt("update_snoozed_code", pendingInfo.code)
+                        .putLong("update_snoozed_ts", System.currentTimeMillis())
+                        .apply()
+                    Updater.notifyUpdate(context, pendingInfo)
+                }
+                // While downloading, Later only hides the sheet; the
+                // download continues and the installer opens after.
             },
         )
     }
 
     val haptics = LocalHapticFeedback.current
     Scaffold(
+        modifier = Modifier.blur(blurRadius.dp),
         containerColor = NxBg,
         bottomBar = {
             // Docked navigation sheet: flat and full-width like the
