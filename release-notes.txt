@@ -1,4 +1,4 @@
-What's new in FinderX 1.3.8
-• Softer page motion: tabs now drift in on a gentle spring from the direction you tapped, with a fade and a whisper of scale - no more static cuts.
-• Animated nav: the bottom-nav icon pops with a soft spring bounce and its indicator pill stretches when you tap it.
-• Staggered cards: Tools and Settings cards rise in one after another instead of appearing all at once.
+What's new in FinderX 1.3.9
+• Update notification that actually arrives: the app now checks in the background every few hours and posts the notification on its own - no manual check needed. Opening the app also re-checks within half an hour instead of half a day.
+• Home settles, pages drift: Home arrives with a soft fade-and-settle instead of sliding sideways; the other tabs keep the directional spring drift.
+• What's new list scroll fix: in Settings the list now expands fully, so reading it no longer scrolls the page underneath at the same time.

@@ -234,6 +234,7 @@ class MainActivity : ComponentActivity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
+        UpdateCheckWorker.schedule(this)
         loadAccent(this)
         val official = com.finderx.app.python.SigningInfo.isOfficial(this)
         setContent {
@@ -484,7 +485,7 @@ private fun StatusPill(label: String, hot: Boolean) {
  *  list as icon-tile items with bold lead-ins. Shared by the update
  *  sheet and the Settings update card. */
 @Composable
-private fun WhatsNewCard(notes: String, maxListHeight: Int) {
+private fun WhatsNewCard(notes: String, maxListHeight: Int?) {
     val noteItems = remember(notes) { parseNoteItems(notes) }
     Column(
         Modifier
@@ -545,9 +546,16 @@ private fun WhatsNewCard(notes: String, maxListHeight: Int) {
             }
         }
         Column(
-            Modifier
-                .heightIn(max = maxListHeight.dp)
-                .verticalScroll(rememberScrollState()),
+            // In the sheet the list scrolls inside its cap; in Settings
+            // (maxListHeight == null) it expands fully so the page is
+            // the only thing that scrolls - no nested-scroll fight.
+            if (maxListHeight != null) {
+                Modifier
+                    .heightIn(max = maxListHeight.dp)
+                    .verticalScroll(rememberScrollState())
+            } else {
+                Modifier
+            },
             verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
             noteItems.forEach { item ->
@@ -557,11 +565,11 @@ private fun WhatsNewCard(notes: String, maxListHeight: Int) {
                     // the list still scans by topic.
                     Box(
                         Modifier
-                            .size(32.dp)
+                            .size(27.dp)
                             .clip(CircleShape)
                             .background(AppThemeState.accentSoft)
                             .border(
-                                1.5.dp,
+                                1.2.dp,
                                 FinderGreen.copy(alpha = 0.55f),
                                 CircleShape,
                             ),
@@ -571,7 +579,7 @@ private fun WhatsNewCard(notes: String, maxListHeight: Int) {
                             painterResource(updateItemIcon(item)),
                             contentDescription = null,
                             tint = FinderGreen,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(14.5.dp),
                         )
                     }
                     val leadEnd = item.indexOf(": ")
@@ -595,7 +603,7 @@ private fun WhatsNewCard(notes: String, maxListHeight: Int) {
                         fontSize = 13.5.sp,
                         lineHeight = 19.sp,
                         color = NxInk.copy(alpha = 0.88f),
-                        modifier = Modifier.padding(top = 5.dp),
+                        modifier = Modifier.padding(top = 3.dp),
                     )
                 }
             }
@@ -610,6 +618,7 @@ private fun updateItemIcon(text: String): Int {
     return when {
         "notificat" in t || "reminder" in t -> R.drawable.ic_bell
         "settings" in t -> R.drawable.ic_nav_settings
+        "home" in t -> R.drawable.ic_nav_home
         "sheet" in t || "icon" in t || "design" in t || "theme" in t ||
             "palette" in t || "color" in t || "nav" in t -> R.drawable.ic_tool_palette
         "motion" in t || "animat" in t -> R.drawable.ic_bolt
@@ -1046,7 +1055,7 @@ private fun FinderApp() {
 
     LaunchedEffect(Unit) {
         val last = prefs.getLong("last_update_check", 0)
-        if (startRoute == "update" || System.currentTimeMillis() - last > 12 * 3600 * 1000) {
+        if (startRoute == "update" || System.currentTimeMillis() - last > 30 * 60 * 1000) {
             runUpdateCheck(forced = startRoute == "update")
         }
     }
@@ -1186,6 +1195,16 @@ private fun FinderApp() {
                     val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
                     if (targetState == Tab.Console || initialState == Tab.Console) {
                         fadeIn(tween(240)) togetherWith fadeOut(tween(160))
+                    } else if (targetState == Tab.Home) {
+                        // Home settles in place - a soft fade and scale,
+                        // no sideways slide.
+                        (fadeIn(tween(260)) +
+                            scaleIn(
+                                initialScale = 0.965f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.82f, stiffness = 220f
+                                ),
+                            )) togetherWith fadeOut(tween(160))
                     } else {
                         (fadeIn(tween(240)) +
                             slideInHorizontally(
@@ -1937,7 +1956,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                         }
                         WavyProgress(downloadPct / 100f, Modifier.fillMaxWidth())
                     }
-                    pendingUpdate != null -> WhatsNewCard(pendingUpdate!!.notes, 190)
+                    pendingUpdate != null -> WhatsNewCard(pendingUpdate!!.notes, null)
                     checking -> Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
