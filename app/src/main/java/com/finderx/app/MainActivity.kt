@@ -1279,9 +1279,57 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                 pendingUpdate?.notes?.takeIf { it.isNotBlank() }?.let { n ->
                     Text(n, color = NxInk, fontSize = 13.sp)
                 }
+                // Last install outcome - the custom installer saves
+                // it, so a failure reason lives here in the app too,
+                // not only in a notification. Refreshed on resume.
+                var resumeTick by remember { mutableStateOf(0) }
+                DisposableEffect(Unit) {
+                    val lc = (context as? androidx.activity.ComponentActivity)?.lifecycle
+                    val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                        if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumeTick++
+                    }
+                    if (lc != null) lc.addObserver(obs)
+                    onDispose { if (lc != null) lc.removeObserver(obs) }
+                }
+                val lastResult = remember(resumeTick) {
+                    context.getSharedPreferences("finderx_ui", android.content.Context.MODE_PRIVATE)
+                        .getString("install_result", null)
+                }
+                if (!lastResult.isNullOrBlank()) {
+                    val okRes = lastResult.startsWith("OK|")
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(
+                            painterResource(if (okRes) R.drawable.ic_check else R.drawable.ic_close),
+                            contentDescription = null,
+                            tint = if (okRes) FinderGreen else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            "Last install: " + lastResult.substringAfter("|"),
+                            color = if (okRes) FinderGreen else MaterialTheme.colorScheme.error,
+                            fontSize = 12.5.sp,
+                        )
+                    }
+                }
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = FinderSurface),
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, NxBorder),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToolIcon(R.drawable.ic_download, size = 36)
+                    Column(Modifier.weight(1f)) {
+                        FxCardTitle("Installer")
+                        Text("How updates get installed", color = FinderMuted, fontSize = 12.sp)
+                    }
+                }
                 // Installer choice: custom (in-app session) or system.
                 var installerMode by remember { mutableStateOf(Updater.installerMode(context)) }
-                Text("Installer", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("custom" to "Custom", "system" to "System").forEach { (mode, label) ->
                         val active = installerMode == mode
