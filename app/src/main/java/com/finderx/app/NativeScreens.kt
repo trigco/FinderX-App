@@ -1139,6 +1139,10 @@ private fun ScanNative() {
                         h.opt("elapsed_ms")?.takeIf { it != JSONObject.NULL }?.let { "$it ms" } ?: "",
                     ).filter { it.isNotBlank() }
                     Text(bits.joinToString(" · "), color = NxMuted, fontSize = 12.sp)
+                    val probes = h.optJSONObject("probes")
+                    if (probes != null && probes.length() > 0) {
+                        ProbePills(probes)
+                    }
                 }
             }
         }
@@ -1320,6 +1324,59 @@ fun VerifiedBadge() {
             fontSize = 8.5.sp,
             letterSpacing = 0.8.sp,
         )
+    }
+}
+
+/** The DNS probe battery (engine 6.0.45): one pill per probe -
+ *  A / NS / TXT / RND / EDNS / NXD - green with a check when the
+ *  server passed, muted red with a cross when it did not. A full
+ *  6/6 earns the server a FULL ACTIVE pill, so a user can tell a
+ *  complete resolver from a bare listener at a glance. */
+@Composable
+fun ProbePills(probes: JSONObject) {
+    val keys = listOf("A", "NS", "TXT", "RND", "EDNS", "NXD")
+    val score = probes.optString("score")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        keys.forEach { k ->
+            if (probes.has(k)) {
+                val pass = probes.optBoolean(k)
+                val c = if (pass) NxGreen else NxRed
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(c.copy(alpha = if (pass) 0.14f else 0.10f))
+                        .border(1.dp, c.copy(alpha = 0.35f), RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        painterResource(if (pass) R.drawable.ic_check else R.drawable.ic_close),
+                        contentDescription = null,
+                        tint = c,
+                        modifier = Modifier.size(9.dp),
+                    )
+                    Text(k, color = c, fontWeight = FontWeight.Bold, fontSize = 9.5.sp)
+                }
+            }
+        }
+        if (score.isNotBlank()) {
+            val full = score.substringBefore("/").trim() == score.substringAfter("/").trim() &&
+                score.substringBefore("/").trim() != "0"
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (full) NxGreen.copy(alpha = 0.18f) else NxSurfaceHi)
+                    .border(1.dp, if (full) NxGreen.copy(alpha = 0.45f) else NxBorder, RoundedCornerShape(50))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    if (full) "$score · FULL ACTIVE" else score,
+                    color = if (full) NxGreen else NxMuted,
+                    fontWeight = FontWeight.Bold, fontSize = 9.5.sp,
+                )
+            }
+        }
     }
 }
 

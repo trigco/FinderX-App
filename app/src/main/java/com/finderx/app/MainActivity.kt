@@ -1747,6 +1747,8 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
     var appLabel by remember { mutableStateOf("") }
     var newVersion by remember { mutableStateOf("") }
     var oldVersion by remember { mutableStateOf<String?>(null) }
+    var newCode by remember { mutableStateOf(0) }
+    var oldCode by remember { mutableStateOf(0) }
     var iconBmp by remember { mutableStateOf<Bitmap?>(null) }
     var parts by remember { mutableStateOf<List<File>>(emptyList()) }
     var obbFiles by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -1838,12 +1840,18 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                 pkgName = pi.packageName
                 appLabel = ctx.packageManager.getApplicationLabel(appInfo).toString()
                 newVersion = pi.versionName ?: ""
-                oldVersion = try {
-                    @Suppress("DEPRECATION")
-                    ctx.packageManager.getPackageInfo(pi.packageName, 0).versionName
+                @Suppress("DEPRECATION")
+                newCode = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else pi.versionCode
+                val installed = try {
+                    ctx.packageManager.getPackageInfo(pi.packageName, 0)
                 } catch (e: Exception) {
                     null
                 }
+                oldVersion = installed?.versionName
+                @Suppress("DEPRECATION")
+                oldCode = installed?.let {
+                    if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else it.versionCode
+                } ?: 0
                 iconBmp = try {
                     val d = ctx.packageManager.getApplicationIcon(appInfo)
                     if (d is BitmapDrawable) {
@@ -1948,8 +1956,20 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         FxH2(appLabel.ifBlank { pkgName })
                         FxCaption(pkgName)
+                        // Some apps ship no versionName at all - fall
+                        // back to the versionCode so a version is
+                        // always detected and shown.
+                        fun verText(name: String?, code: Int): String = when {
+                            !name.isNullOrBlank() -> "v$name"
+                            code > 0 -> "build $code"
+                            else -> "version unknown"
+                        }
                         Text(
-                            if (oldVersion != null) "v$oldVersion  →  v$newVersion" else "New install · v$newVersion",
+                            if (oldVersion != null || oldCode > 0) {
+                                "${verText(oldVersion, oldCode)}  →  ${verText(newVersion, newCode)}"
+                            } else {
+                                "New install · ${verText(newVersion, newCode)}"
+                            },
                             color = FinderGreen, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
                         )
                         if (bundle) {

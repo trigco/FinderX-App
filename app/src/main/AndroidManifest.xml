@@ -62,6 +62,7 @@
             android:exported="false" />
         <activity
             android:name=".InstallActivity"
+            android:label="FinderX Installer"
             android:exported="true"
             android:excludeFromRecents="true">
             <intent-filter>

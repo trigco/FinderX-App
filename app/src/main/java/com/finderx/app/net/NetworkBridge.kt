@@ -57,7 +57,27 @@ object NetworkBridge {
 
         val operator = try {
             val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-            (tm?.networkOperatorName?.takeIf { it.isNotBlank() }
+            // The operator must follow the ACTIVE DATA SIM. The old
+            // read used the default (voice) subscription, so on a
+            // dual-SIM phone it pinned SIM 1's carrier forever even
+            // when data - and the user - had moved to the other SIM.
+            val dataOp = try {
+                val sm = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE)
+                    as? android.telephony.SubscriptionManager
+                val subId = android.telephony.SubscriptionManager.getDefaultDataSubscriptionId()
+                if (sm != null && subId != android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    val info = try { sm.getActiveSubscriptionInfo(subId) } catch (e: Exception) { null }
+                    info?.carrierName?.toString()?.takeIf { it.isNotBlank() }
+                        ?: tm?.createForSubscriptionId(subId)?.networkOperatorName
+                            ?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            } catch (e: Exception) {
+                null
+            }
+            (dataOp
+                ?: tm?.networkOperatorName?.takeIf { it.isNotBlank() }
                 ?: tm?.simOperatorName?.takeIf { it.isNotBlank() }
                 ?: "")
         } catch (e: Exception) {
