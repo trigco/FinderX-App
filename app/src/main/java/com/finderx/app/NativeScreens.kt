@@ -1082,6 +1082,9 @@ private fun ScanNative() {
                                 }
                             }
                             val kind = row.optString("kind")
+                            if (kind == "hit" && row.optString("code") == "200") {
+                                VerifiedBadge()
+                            } else {
                             Text(
                                 shortOutcome(row.optString("code")),
                                 fontWeight = FontWeight.Medium, fontSize = 11.5.sp,
@@ -1092,6 +1095,7 @@ private fun ScanNative() {
                                     else -> NxMuted
                                 },
                             )
+                            }
                         }
                     }
                 }
@@ -1125,7 +1129,12 @@ private fun ScanNative() {
                             fontSize = 14.sp,
                             modifier = Modifier.weight(1f),
                         )
-                        CodeChip(h.optString("code").ifBlank { h.optString("state") })
+                        val hcode = h.optString("code").ifBlank { h.optString("state") }
+                        if (hcode == "200") {
+                            VerifiedBadge()
+                        } else {
+                            CodeChip(hcode)
+                        }
                     }
                     val bits = listOf(
                         h.optString("scheme").uppercase(),
@@ -1287,6 +1296,36 @@ internal fun FlowChips(
                 )
             }
         }
+    }
+}
+
+/** Premium verified pill for clean 200 hits: check + "200 OK" +
+ *  a small VERIFIED tag, in a soft emerald tonal chip. */
+@Composable
+fun VerifiedBadge() {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(NxGreen.copy(alpha = 0.16f))
+            .border(1.dp, NxGreen.copy(alpha = 0.45f), RoundedCornerShape(50))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_check),
+            contentDescription = null,
+            tint = NxGreen,
+            modifier = Modifier.size(12.dp),
+        )
+        Text("200 OK", color = NxGreen, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        Text(
+            "VERIFIED",
+            color = NxGreen.copy(alpha = 0.75f),
+            fontWeight = FontWeight.Bold,
+            fontSize = 8.5.sp,
+            letterSpacing = 0.8.sp,
+        )
     }
 }
 
