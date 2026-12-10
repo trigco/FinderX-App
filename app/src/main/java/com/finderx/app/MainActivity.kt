@@ -1748,6 +1748,10 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
     var newVersion by remember { mutableStateOf("") }
     var oldVersion by remember { mutableStateOf<String?>(null) }
     var iconBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var parts by remember { mutableStateOf<List<File>>(emptyList()) }
+    var obbFiles by remember { mutableStateOf<List<File>>(emptyList()) }
+    var bundle by remember { mutableStateOf(false) }
+    var obbNote by remember { mutableStateOf("") }
     var phase by remember { mutableStateOf("info") }
     var failReason by remember { mutableStateOf("") }
     val notes = source.getStringExtra("notes") ?: ""
@@ -1768,13 +1772,71 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                     }
                     else -> throw IllegalStateException("No APK was provided")
                 }
+                // Universal formats: .apks/.xapk/.apkm (and any zip
+                // holding .apk entries) are split bundles - extract
+                // every part; base + splits install in ONE session.
+                var baseFile = f
+                val looksBundle = try {
+                    java.util.zip.ZipFile(f).use { z ->
+                        z.entries().asSequence().any { it.name.lowercase().endsWith(".apk") }
+                    }
+                } catch (e: Exception) {
+                    false
+                }
+                if (looksBundle) {
+                    val dir = File(ctx.cacheDir, "bundle").apply {
+                        deleteRecursively()
+                        mkdirs()
+                    }
+                    val foundParts = mutableListOf<File>()
+                    val foundObbs = mutableListOf<File>()
+                    java.util.zip.ZipFile(f).use { z ->
+                        val entries = z.entries()
+                        while (entries.hasMoreElements()) {
+                            val e = entries.nextElement()
+                            if (e.isDirectory) continue
+                            val lname = e.name.lowercase()
+                            val base = e.name.substringAfterLast('/')
+                            when {
+                                lname.endsWith(".apk") -> {
+                                    val out = File(dir, base)
+                                    z.getInputStream(e).use { input ->
+                                        out.outputStream().use { input.copyTo(it) }
+                                    }
+                                    foundParts.add(out)
+                                }
+                                lname.endsWith(".obb") -> {
+                                    val out = File(dir, base)
+                                    z.getInputStream(e).use { input ->
+                                        out.outputStream().use { input.copyTo(it) }
+                                    }
+                                    foundObbs.add(out)
+                                }
+                            }
+                        }
+                    }
+                    if (foundParts.isEmpty()) {
+                        throw IllegalStateException("No APK found inside that bundle")
+                    }
+                    baseFile = foundParts.firstOrNull { it.name.lowercase().contains("base") }
+                        ?: foundParts.filter { !it.name.lowercase().startsWith("config.") }
+                            .maxByOrNull { it.length() }
+                        ?: foundParts.maxByOrNull { it.length() }!!
+                    parts = foundParts
+                    obbFiles = foundObbs
+                    bundle = true
+                } else {
+                    parts = listOf(f)
+                }
                 @Suppress("DEPRECATION")
-                val pi = ctx.packageManager.getPackageArchiveInfo(f.absolutePath, 0)
+                val pi = ctx.packageManager.getPackageArchiveInfo(baseFile.absolutePath, 0)
                     ?: throw IllegalStateException("That file is not a valid APK")
-                pi.applicationInfo.sourceDir = f.absolutePath
-                pi.applicationInfo.publicSourceDir = f.absolutePath
+                val appInfo = pi.applicationInfo
+                    ?: throw IllegalStateException("That APK has no application info")
+                appInfo.sourceDir = baseFile.absolutePath
+                appInfo.publicSourceDir = baseFile.absolutePath
                 pkgName = pi.packageName
-                appLabel = ctx.packageManager.getApplicationLabel(pi.applicationInfo).toString()
+                appLabel = ctx.packageManager.getApplicationLabel(appInfo).toString()
                 newVersion = pi.versionName ?: ""
                 oldVersion = try {
                     @Suppress("DEPRECATION")
@@ -1783,7 +1845,7 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                     null
                 }
                 iconBmp = try {
-                    val d = ctx.packageManager.getApplicationIcon(pi.applicationInfo)
+                    val d = ctx.packageManager.getApplicationIcon(appInfo)
                     if (d is BitmapDrawable) {
                         d.bitmap
                     } else {
@@ -1818,6 +1880,26 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                 val res = prefs.getString("install_result", null)
                 if (ts >= startTs && res != null) {
                     if (res.startsWith("OK|")) {
+                        if (obbFiles.isNotEmpty()) {
+                            obbNote = withContext(Dispatchers.IO) {
+                                try {
+                                    val obbDir = File(
+                                        android.os.Environment.getExternalStorageDirectory(),
+                                        "Android/obb/$pkgName",
+                                    )
+                                    obbDir.mkdirs()
+                                    obbFiles.forEach { obb ->
+                                        obb.inputStream().use { input ->
+                                            File(obbDir, obb.name).outputStream().use { input.copyTo(it) }
+                                        }
+                                    }
+                                    "Expansion files placed in Android/obb/$pkgName."
+                                } catch (e: Exception) {
+                                    "Installed, but the OBB files could not be placed: " +
+                                        (e.message ?: "storage not writable")
+                                }
+                            }
+                        }
                         phase = "done"
                     } else {
                         failReason = res.substringAfter("|")
@@ -1870,6 +1952,14 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                             if (oldVersion != null) "v$oldVersion  →  v$newVersion" else "New install · v$newVersion",
                             color = FinderGreen, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
                         )
+                        if (bundle) {
+                            val totalMb = parts.sumOf { it.length() } / 1_000_000.0
+                            FxCaption(
+                                "Split bundle · ${parts.size} parts · " +
+                                    String.format("%.1f MB", totalMb) +
+                                    if (obbFiles.isNotEmpty()) " · + ${obbFiles.size} OBB" else ""
+                            )
+                        }
                     }
                 }
                 if (notes.isNotBlank()) {
@@ -1888,9 +1978,14 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                         FxCaption("Installing… if Android shows its own confirmation, tap Install there - the result will come back here.")
                     }
                     "done" -> {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = FinderGreen, modifier = Modifier.size(20.dp))
-                            Text("Installed successfully.", color = FinderGreen, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = FinderGreen, modifier = Modifier.size(20.dp))
+                                Text("Installed successfully.", color = FinderGreen, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            }
+                            if (obbNote.isNotBlank()) {
+                                FxCaption(obbNote)
+                            }
                         }
                     }
                     "failed" -> {
@@ -1930,7 +2025,9 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                                     try {
                                         withContext(Dispatchers.IO) {
                                             Updater.commitInstall(
-                                                ctx, f, pkgName,
+                                                ctx,
+                                                parts.ifEmpty { listOf(f) },
+                                                pkgName,
                                                 buildLabel.ifBlank { newVersion },
                                             )
                                         }

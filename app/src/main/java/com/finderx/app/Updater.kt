@@ -195,10 +195,12 @@ object Updater {
         return true
     }
 
-    /** Commits a PackageInstaller session for [file] (any package).
-     *  Called by InstallActivity; the outcome arrives at
+    /** Commits a PackageInstaller session for [files] - one APK for a
+     *  plain install, base + every split for a bundle (.apks/.xapk/
+     *  .apkm), all in ONE session so Android treats them as a single
+     *  app. Called by InstallActivity; the outcome arrives at
      *  InstallReceiver. Throws when the session cannot even start. */
-    fun commitInstall(ctx: Context, file: File, packageName: String, buildLabel: String): Boolean {
+    fun commitInstall(ctx: Context, files: List<File>, packageName: String, buildLabel: String): Boolean {
         val installer = ctx.packageManager.packageInstaller
         val params = android.content.pm.PackageInstaller.SessionParams(
             android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL,
@@ -214,9 +216,11 @@ object Updater {
         val sessionId = installer.createSession(params)
         val session = installer.openSession(sessionId)
         try {
-            session.openWrite("finderx.apk", 0, file.length()).use { out ->
-                file.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+            files.forEachIndexed { index, part ->
+                session.openWrite("part-$index.apk", 0, part.length()).use { out ->
+                    part.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
             }
             val intent = Intent(ctx, InstallReceiver::class.java).apply {
                 action = "com.finderx.app.INSTALL_STATUS"

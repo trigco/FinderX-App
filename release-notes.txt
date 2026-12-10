@@ -1,4 +1,4 @@
-What's new in FinderX 1.1.0
-• FinderX now has its OWN installer screen — like MT Manager and the other big apps. Custom-mode updates open it: app icon, version change and these notes, with the result (or the exact failure reason) shown right there.
-• FinderX also appears as an installer in "Open with" when you open any .apk file.
-• Everything from 1.0.3–1.0.4 included: short scan labels, provider tags, verified 200 badges, download caching and resume.
+What's new in FinderX 1.2.0
+• The installer is now universal: besides .apk it installs split bundles — .apks, .xapk and .apkm — with the base and all splits installed together in one session, and XAPK expansion (OBB) files placed automatically.
+• The installer screen shows bundle parts and total size before you install.
+• Includes the own-installer screen from 1.1.0 and everything before it.
