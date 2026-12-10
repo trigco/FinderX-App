@@ -56,6 +56,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -84,6 +86,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -255,6 +258,63 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab { Home, Tools, Console, Settings }
+
+/** One destination in the floating bottom navigation sheet. The
+ * selected item gets a soft accent indicator behind its icon; the
+ * whole item gently dips when pressed. */
+@Composable
+private fun FinderNavItem(
+    selected: Boolean,
+    label: String,
+    iconRes: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val indicatorAlpha by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(220),
+        label = "navIndicator",
+    )
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(24.dp))
+            .pressScale(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier
+                .width(54.dp)
+                .height(30.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(FinderGreen.copy(alpha = 0.16f * indicatorAlpha))
+                .border(
+                    1.dp,
+                    FinderGreen.copy(alpha = 0.22f * indicatorAlpha),
+                    RoundedCornerShape(999.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(iconRes),
+                contentDescription = label,
+                tint = if (selected) FinderGreen else FinderMuted,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            label,
+            color = if (selected) FinderGreen else FinderMuted,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
 
 /** Shown when the APK was re-signed with a foreign key (a modified copy):
  * the engine package is bound to the original signature and will not
@@ -492,31 +552,74 @@ private fun FinderApp() {
     Scaffold(
         containerColor = NxBg,
         bottomBar = {
-            NavigationBar(containerColor = FinderSurface) {
-                NavigationBarItem(
-                    selected = tab == Tab.Home,
-                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); tab = Tab.Home },
-                    icon = { Icon(painterResource(R.drawable.ic_nav_home), contentDescription = "Home") },
-                    label = { Text("Home") },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.Tools,
-                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); tab = Tab.Tools },
-                    icon = { Icon(painterResource(R.drawable.ic_nav_grid), contentDescription = "Tools") },
-                    label = { Text("Tools") },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.Console,
-                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); tab = Tab.Console },
-                    icon = { Icon(painterResource(R.drawable.ic_nav_console), contentDescription = "Console") },
-                    label = { Text("Console") },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.Settings,
-                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); tab = Tab.Settings },
-                    icon = { Icon(painterResource(R.drawable.ic_nav_settings), contentDescription = "Settings") },
-                    label = { Text("Settings") },
-                )
+            // Floating navigation sheet: rounded, bordered and lifted
+            // off the page instead of a flat full-width bar. The outer
+            // Box consumes the system navigation inset first, then
+            // adds its own breathing room - so the sheet stays clear
+            // of the gesture pill on gesture phones and above the
+            // buttons on three-button phones alike. On wide screens
+            // the sheet is capped and centred instead of stretching.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(NxBg)
+                    .navigationBarsPadding()
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 580.dp),
+                    shape = RoundedCornerShape(30.dp),
+                    color = FinderSurface,
+                    border = BorderStroke(1.dp, NxBorder),
+                    shadowElevation = 14.dp,
+                ) {
+                    Row(
+                        Modifier
+                            .height(72.dp)
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FinderNavItem(
+                            selected = tab == Tab.Home,
+                            label = "Home",
+                            iconRes = R.drawable.ic_nav_home,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tab = Tab.Home
+                        }
+                        FinderNavItem(
+                            selected = tab == Tab.Tools,
+                            label = "Tools",
+                            iconRes = R.drawable.ic_nav_grid,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tab = Tab.Tools
+                        }
+                        FinderNavItem(
+                            selected = tab == Tab.Console,
+                            label = "Console",
+                            iconRes = R.drawable.ic_nav_console,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tab = Tab.Console
+                        }
+                        FinderNavItem(
+                            selected = tab == Tab.Settings,
+                            label = "Settings",
+                            iconRes = R.drawable.ic_nav_settings,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tab = Tab.Settings
+                        }
+                    }
+                }
             }
         },
     ) { padding ->

@@ -1,3 +1,4 @@
-What's new in FinderX 1.3.1
-• New DPI probe in the DNS battery (engine 6.0.46): the server's plain-DNS answer is checked against a trusted encrypted (DoH) answer key for the same name. Answers match = the path is clean (DPI ✓); answers swapped or replaced = interception in path (DPI ✗). If DoH itself is unreachable, the pill shows — (not judged) instead of guessing.
-• Battery is now seven probes: A · NS · TXT · RND · DPI · EDNS · NXD, scored out of the probes that could be judged.
+What's new in FinderX 1.3.2
+• Bottom navigation is now a floating sheet: rounded corners, a subtle border and shadow, with even padding around it instead of the old flat full-width bar.
+• Gesture-navigation safe: the sheet respects the system navigation inset, so it stays clear of the gesture pill on gesture phones and above the buttons on three-button phones. On wide screens it caps its width and stays centred.
+• Selected tab gets a soft accent indicator pill behind its icon, with a gentle press animation.
