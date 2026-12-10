@@ -1092,13 +1092,14 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
                         },
                     )
                 }
+                val sendInteraction = remember { MutableInteractionSource() }
                 Box(
                     Modifier
                         .size(46.dp)
                         .clip(CircleShape)
                         .background(if (input.isBlank()) NxSurfaceHi else FinderGreen)
-                        .pressScale()
-                        .clickable(enabled = input.isNotBlank()) {
+                        .pressScale(sendInteraction)
+                        .clickable(interactionSource = sendInteraction, indication = null, enabled = input.isNotBlank()) {
                             sendWithEcho(input)
                             input = ""
                         },
