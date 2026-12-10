@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +42,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -1433,6 +1437,12 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
     var threads by remember { mutableStateOf(50f) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Per-range selection (console parity): a provider can be expanded
+    // to its individual CIDRs and any subset scanned - one range, a few,
+    // or all. customSel[key] holds the chosen subset; no entry = full.
+    var expandedKey by remember { mutableStateOf<String?>(null) }
+    var rangesCache by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+    var customSel by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
 
     LaunchedEffect(Unit) {
         val b = api("providers_builtin", emptyArray())
@@ -1447,6 +1457,108 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
         }
     }
 
+    fun toggleExpand(key: String) {
+        if (expandedKey == key) {
+            expandedKey = null
+            return
+        }
+        expandedKey = key
+        if (key !in rangesCache) {
+            scope.launch {
+                val r = api("provider_ranges", arrayOf(key))
+                if (r.optBoolean("ok")) {
+                    val list = mutableListOf<String>()
+                    r.optJSONArray("v4")?.let { a -> for (i in 0 until a.length()) list.add(a.optString(i)) }
+                    r.optJSONArray("v6")?.let { a -> for (i in 0 until a.length()) list.add(a.optString(i)) }
+                    rangesCache = rangesCache + (key to list)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun ProviderCard(name: String, sub: String, key: String) {
+        val ranges = rangesCache[key]
+        val sel = customSel[key] ?: ranges?.toSet()
+        FxCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(name, fontWeight = FontWeight.Medium)
+                    Text(sub, color = NxMuted, fontSize = 12.sp)
+                    if (key in customSel && ranges != null) {
+                        Text("${sel?.size ?: 0} of ${ranges.size} ranges selected", color = NxGreen, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                TextButton(onClick = { toggleExpand(key) }) {
+                    Text(if (expandedKey == key) "Hide" else "Ranges", fontSize = 12.5.sp)
+                    Icon(
+                        painterResource(if (expandedKey == key) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Switch(
+                    checked = key in chosen,
+                    onCheckedChange = { on -> chosen = if (on) chosen + key else chosen - key },
+                )
+            }
+            if (expandedKey == key) {
+                if (ranges == null) {
+                    Text("Loading ranges…", color = NxMuted, fontSize = 12.sp)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = {
+                            customSel = customSel + (key to ranges.toSet())
+                            chosen = chosen + key
+                        }) { Text("All", fontSize = 12.5.sp) }
+                        TextButton(onClick = {
+                            customSel = customSel + (key to emptySet())
+                            chosen = chosen - key
+                        }) { Text("None", fontSize = 12.5.sp) }
+                        Text(
+                            "${sel?.size ?: 0} selected",
+                            color = NxMuted, fontSize = 12.sp,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                    }
+                    Column(
+                        Modifier
+                            .heightIn(max = 230.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        ranges.forEach { cidr ->
+                            val on = sel?.contains(cidr) == true
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        val cur = customSel[key] ?: ranges.toSet()
+                                        val next = if (cidr in cur) cur - cidr else cur + cidr
+                                        customSel = customSel + (key to next)
+                                        chosen = if (next.isEmpty()) chosen - key else chosen + key
+                                    }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = on,
+                                    onCheckedChange = { checked ->
+                                        val cur = customSel[key] ?: ranges.toSet()
+                                        val next = if (checked) cur + cidr else cur - cidr
+                                        customSel = customSel + (key to next)
+                                        chosen = if (next.isEmpty()) chosen - key else chosen + key
+                                    },
+                                )
+                                Text(cidr, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     LazyColumn(
         Modifier
             .fillMaxSize()
@@ -1455,7 +1567,7 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
     ) {
         item {
             FxCard {
-                Text("Pick providers, then scan their whole CIDR ranges. Ranges can be millions of IPs — watch the total on the Scanner screen and stop anytime.",
+                Text("Pick providers, then scan their CIDR ranges. Tap Ranges on a provider to scan only some of its CIDRs - one, a few, or all. Ranges can be millions of IPs; huge sweeps stream in batches, so they no longer crash the app.",
                     color = NxMuted, fontSize = 12.sp)
                 ProtocolPicker(selected) { selected = it }
                 Text("Threads — ${threads.toInt()}", color = NxMuted, fontSize = 12.sp)
@@ -1464,12 +1576,17 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
                     onClick = {
                         busy = true; error = null
                         scope.launch {
+                            val selObj = JSONObject()
+                            for ((k, v) in customSel) {
+                                if (k in chosen) selObj.put(k, JSONArray(v.toList()))
+                            }
                             val res = api(
                                 "scan_start_providers",
                                 arrayOf(
                                     JSONArray(chosen.toList()).toString(),
                                     JSONArray(selected.toList()).toString(),
                                     threads.toInt(),
+                                    selObj.toString(),
                                 ),
                             )
                             busy = false
@@ -1492,35 +1609,21 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
         item { Text("Built-in providers", fontWeight = FontWeight.Bold) }
         items(builtin) { p ->
             val key = p.optString("key")
-            FxCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(p.optString("name"), fontWeight = FontWeight.Medium)
-                        Text("${p.optInt("v4")} IPv4 ranges · ${p.optInt("v6")} IPv6", color = NxMuted, fontSize = 12.sp)
-                    }
-                    Switch(
-                        checked = key in chosen,
-                        onCheckedChange = { on -> chosen = if (on) chosen + key else chosen - key },
-                    )
-                }
-            }
+            ProviderCard(
+                p.optString("name"),
+                "${p.optInt("v4")} IPv4 ranges · ${p.optInt("v6")} IPv6",
+                key,
+            )
         }
         if (external.isNotEmpty()) {
             item { Text("Synced external providers", fontWeight = FontWeight.Bold) }
             items(external) { p ->
                 val key = "ext:" + p.optString("slug")
-                FxCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.optString("name"), fontWeight = FontWeight.Medium)
-                            Text("${p.optInt("ipv4")} IPv4 ranges · ${p.optInt("ipv6")} IPv6", color = NxMuted, fontSize = 12.sp)
-                        }
-                        Switch(
-                            checked = key in chosen,
-                            onCheckedChange = { on -> chosen = if (on) chosen + key else chosen - key },
-                        )
-                    }
-                }
+                ProviderCard(
+                    p.optString("name"),
+                    "${p.optInt("ipv4")} IPv4 ranges · ${p.optInt("ipv6")} IPv6",
+                    key,
+                )
             }
         }
     }

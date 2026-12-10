@@ -694,7 +694,8 @@ class _NativeScan:
             try:
                 cur = getattr(self._local, "item", None)
                 if cur is not None:
-                    self._bumped.add(cur)
+                    if cur in self._inflight:
+                        self._inflight[cur] = True
                     self.recent.appendleft({
                         "scheme": cur[1], "host": cur[0], "port": cur[2],
                         "kind": str(kind), "code": str(code),
@@ -704,8 +705,12 @@ class _NativeScan:
                 pass
 
         self.stats.bump = _bump_wrap
-        self._bumped = set()
-        self._items = []
+        # Bounded bookkeeping: only the checks currently in flight are
+        # tracked (a few hundred), never the whole scan. The first
+        # version of this class materialised every check - a 10.5M-check
+        # provider sweep built a 10.5M-item list plus 10.5M futures and
+        # the phone killed the app before the first result.
+        self._inflight = {}
         self._abandoned = False
         self.pause_flag = threading.Event()
         self.resume_spec = None
@@ -715,13 +720,7 @@ class _NativeScan:
 
     def run(self):
         fx = self.fx
-        items = []
-        for host in self.targets:
-            for scheme, port in self.endpoints:
-                items.append((host, scheme, port))
-        if self.skip_first:
-            items = items[self.skip_first:]
-        self._items = items
+        endpoints = self.endpoints
 
         def work(item):
             while self.pause_flag.is_set() and not self.stop_flag.is_set():
@@ -734,35 +733,65 @@ class _NativeScan:
             except Exception:  # noqa: BLE001 - one bad target never kills a scan
                 pass
 
+        def pair_stream():
+            seen = 0
+            for host in self.targets:
+                for scheme, port in endpoints:
+                    seen += 1
+                    if seen <= self.skip_first:
+                        continue
+                    yield (host, scheme, port)
+
         self.executor = ThreadPoolExecutor(max_workers=self.threads)
+        from concurrent.futures import wait, FIRST_COMPLETED
+        idle_cap = max(60.0, float(fx.CFG.get("timeout", 5.0)) * 10)
+        window = max(64, self.threads * 8)
+        pending = {}
+        submitted = 0
+        stream = pair_stream()
+        stream_done = False
         try:
-            futures = [self.executor.submit(work, item) for item in items]
-            # Stall watchdog: a probe can hang inside a C-level socket or
-            # DNS call that Python cannot interrupt (phone report: scan
-            # frozen at 8/17 forever). If nothing at all completes for a
-            # long stretch, abandon the hung checks and finish the scan
-            # with what we have instead of spinning forever.
-            from concurrent.futures import wait, FIRST_COMPLETED
-            idle_cap = max(60.0, float(fx.CFG.get("timeout", 5.0)) * 10)
-            pending = set(futures)
-            while pending and not self.stop_flag.is_set():
-                done_now, pending = wait(pending, timeout=idle_cap,
-                                         return_when=FIRST_COMPLETED)
+            while True:
+                while (not stream_done and len(pending) < window
+                       and not self.stop_flag.is_set()):
+                    try:
+                        item = next(stream)
+                    except StopIteration:
+                        stream_done = True
+                        break
+                    fut = self.executor.submit(work, item)
+                    pending[fut] = item
+                    self._inflight[item] = False
+                    submitted += 1
+                if not pending:
+                    break
+                done_now, _ = wait(list(pending), timeout=idle_cap,
+                                   return_when=FIRST_COMPLETED)
                 if not done_now:
                     if self.pause_flag.is_set():
                         continue  # paused: no progress is expected
+                    # Stall watchdog: a probe can hang inside a C-level
+                    # socket or DNS call Python cannot interrupt. If
+                    # nothing completes for a long stretch, abandon the
+                    # scan instead of spinning forever.
                     self._abandoned = True
                     self.stop_flag.set()
+                    break
+                for fut in done_now:
+                    item = pending.pop(fut, None)
+                    if item is not None and self._inflight.get(item):
+                        self._inflight.pop(item, None)
+                if stream_done and not pending:
                     break
         finally:
             self.executor.shutdown(wait=False)
             if self._abandoned:
-                # Checks the watchdog gave up on must still be accounted:
-                # record each as a TIMEOUT error so progress reaches the
-                # total and the Responses tab shows what happened to them,
-                # instead of silently dropping the remainder of the scan.
-                for item in self._items:
-                    if item not in self._bumped:
+                # In-flight checks the watchdog gave up on are recorded
+                # one by one (bounded by the window); the never-started
+                # remainder is accounted in bulk - the totals still add
+                # up, without walking millions of rows.
+                for item, bumped in list(self._inflight.items()):
+                    if not bumped:
                         self._local.item = item
                         try:
                             self.stats.bump(
@@ -772,6 +801,19 @@ class _NativeScan:
                                 None, "TIMEOUT")
                         except Exception:  # noqa: BLE001
                             pass
+                total_pairs = self.targets.count * len(endpoints)
+                accounted = self.skip_first + submitted
+                remaining = total_pairs - accounted
+                if remaining > 0:
+                    with self.stats.lock:
+                        self.stats.done += remaining
+                        self.stats.errors += remaining
+                    self.recent.appendleft({
+                        "scheme": "", "host": "%d checks" % remaining,
+                        "port": 0, "kind": "error", "code": "TIMEOUT",
+                        "provider": "not run - scan stalled",
+                    })
+            self._inflight.clear()
             self.sessions.close()
             self.finished = True
             _save_checkpoint(self)
@@ -893,19 +935,53 @@ def scan_start_files(paths_json, protocols_json, threads, _skip=0, _spec=None):
         return _err(exc)
 
 
-def scan_start_providers(keys_json, protocols_json, threads, _skip=0, _spec=None):
+def provider_ranges(key):
+    """One provider's CIDR list, for the per-range selection UI - the
+    console has always let him scan a chosen subset of a provider's
+    ranges; the app only offered whole providers until now."""
+    try:
+        fx = _engine()
+        if key.startswith("ext:"):
+            slug = key[4:]
+            v4 = [str(c) for c in (fx._provider_db_cidrs(slug, 4) or [])]
+            v6 = [str(c) for c in (fx._provider_db_cidrs(slug, 6) or [])]
+            return _j({"ok": True, "v4": v4, "v6": v6})
+        data = fx.PROVIDERS.get(key) or {}
+        return _j({"ok": True,
+                   "v4": [str(c) for c in (data.get("v4") or [])],
+                   "v6": [str(c) for c in (data.get("v6") or [])]})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def scan_start_providers(keys_json, protocols_json, threads, _skip=0, _spec=None,
+                         selections_json=""):
     """Scan provider CIDR ranges: built-in provider keys, or 'ext:<slug>'
-    for providers synced into the external DB."""
+    for providers synced into the external DB. selections_json optionally
+    maps a built-in key to the exact CIDRs to scan for it (the console's
+    custom subset selection); keys absent from the map scan in full."""
     try:
         fx = _engine()
         keys = json.loads(keys_json)
         endpoints = _endpoints_for(json.loads(protocols_json))
         if not endpoints:
             return _j({"ok": False, "error": "no protocols selected"})
+        try:
+            selections = json.loads(selections_json) if selections_json else {}
+        except Exception:  # noqa: BLE001
+            selections = {}
+        if not isinstance(selections, dict):
+            selections = {}
         builtin = [k for k in keys if not k.startswith("ext:")]
+        full_keys = [k for k in builtin if k not in selections]
+        sub_keys = [k for k in builtin if k in selections]
         target_sets = []
-        if builtin:
-            target_sets.append(fx.provider_targets(builtin))
+        if full_keys:
+            target_sets.append(fx.provider_targets(full_keys))
+        if sub_keys:
+            target_sets.append(fx.provider_targets(
+                sub_keys,
+                {k: [str(c) for c in (selections.get(k) or [])] for k in sub_keys}))
         for key in keys:
             if key.startswith("ext:"):
                 cidrs = fx._provider_db_cidrs(key[4:], 4)
@@ -922,7 +998,8 @@ def scan_start_providers(keys_json, protocols_json, threads, _skip=0, _spec=None
         label = "Providers: " + ", ".join(keys)[:55]
         spec = _spec or {"kind": "providers", "keys": keys,
                          "protocols": json.loads(protocols_json),
-                         "threads": int(threads)}
+                         "threads": int(threads),
+                         "selections": selections}
         scan, err = _begin_scan(fx, merged, endpoints,
                                 max(1, min(300, int(threads))), label,
                                 skip_first=int(_skip or 0), resume_spec=spec)
@@ -1030,7 +1107,8 @@ def scan_resume():
         elif kind == "providers":
             result = scan_start_providers(json.dumps(spec["keys"]),
                                           json.dumps(spec["protocols"]),
-                                          spec["threads"], _skip=skip, _spec=spec)
+                                          spec["threads"], _skip=skip, _spec=spec,
+                                          selections_json=json.dumps(spec.get("selections") or {}))
         else:
             return _j({"ok": False, "error": "unknown checkpoint kind"})
         parsed = json.loads(result)
