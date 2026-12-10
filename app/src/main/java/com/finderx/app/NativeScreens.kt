@@ -1328,17 +1328,33 @@ fun VerifiedBadge() {
 }
 
 /** The DNS probe battery (engine 6.0.45): one pill per probe -
- *  A / NS / TXT / RND / EDNS / NXD - green with a check when the
+ *  A / NS / TXT / RND / DPI / EDNS / NXD - green with a check when the
  *  server passed, muted red with a cross when it did not. A full
- *  6/6 earns the server a FULL ACTIVE pill, so a user can tell a
+ *  A perfect score earns the server a FULL ACTIVE pill, so a user
+ *  can tell a complete resolver from a bare listener at a glance. An
+ *  unjudged probe (null, e.g. DPI without a DoH reference) renders as
+ *  a neutral pill and stays out of the score. (Was: 6/6 earns the
+ *  server a FULL ACTIVE pill, so a user can tell a
  *  complete resolver from a bare listener at a glance. */
 @Composable
 fun ProbePills(probes: JSONObject) {
-    val keys = listOf("A", "NS", "TXT", "RND", "EDNS", "NXD")
+    val keys = listOf("A", "NS", "TXT", "RND", "DPI", "EDNS", "NXD")
     val score = probes.optString("score")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         keys.forEach { k ->
-            if (probes.has(k)) {
+            if (probes.has(k) && probes.isNull(k)) {
+                // Unjudged probe (e.g. DPI with no DoH reference
+                // reachable): a neutral pill, never a guessed fail.
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(NxSurfaceHi)
+                        .border(1.dp, NxBorder, RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    Text("$k —", color = NxMuted, fontWeight = FontWeight.Bold, fontSize = 9.5.sp)
+                }
+            } else if (probes.has(k)) {
                 val pass = probes.optBoolean(k)
                 val c = if (pass) NxGreen else NxRed
                 Row(

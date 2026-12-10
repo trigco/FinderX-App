@@ -1,4 +1,3 @@
-What's new in FinderX 1.3.0
-• DNS checks go deep now (engine 6.0.45): every DNS-active server is probed six ways — A, NS, TXT, RND, EDNS, NXD — shown as small ✓/✗ pills under the result, with a score and a FULL ACTIVE badge for servers that pass everything. Wildcard and intercepting fakes fail RND/NXD, so a real resolver is easy to spot.
-• Home now follows your active DATA SIM's operator (dual-SIM phones no longer stay stuck on SIM 1's carrier).
-• Installer: shows in choosers as "FinderX Installer", and detects a version even for apps that ship no version name (falls back to the build number).
+What's new in FinderX 1.3.1
+• New DPI probe in the DNS battery (engine 6.0.46): the server's plain-DNS answer is checked against a trusted encrypted (DoH) answer key for the same name. Answers match = the path is clean (DPI ✓); answers swapped or replaced = interception in path (DPI ✗). If DoH itself is unreachable, the pill shows — (not judged) instead of guessing.
+• Battery is now seven probes: A · NS · TXT · RND · DPI · EDNS · NXD, scored out of the probes that could be judged.
