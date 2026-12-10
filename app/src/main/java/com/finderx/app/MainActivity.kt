@@ -54,6 +54,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -619,6 +621,7 @@ private fun updateItemIcon(text: String): Int {
         "notificat" in t || "reminder" in t -> R.drawable.ic_bell
         "settings" in t -> R.drawable.ic_nav_settings
         "home" in t -> R.drawable.ic_nav_home
+        "swipe" in t -> R.drawable.ic_compare
         "sheet" in t || "icon" in t || "design" in t || "theme" in t ||
             "palette" in t || "color" in t || "nav" in t -> R.drawable.ic_tool_palette
         "motion" in t || "animat" in t -> R.drawable.ic_bolt
@@ -1115,6 +1118,23 @@ private fun FinderApp() {
     }
 
     val haptics = LocalHapticFeedback.current
+    // Swipeable tabs: the pager follows the finger between Home /
+    // Tools / Console / Settings and settles on a soft spring. Nav
+    // taps animate the pager; a settled swipe syncs the tab state.
+    // Mid-screen swipes change page; the system back gesture keeps
+    // the screen edges on gesture phones, and three-button phones
+    // have no edge gesture to conflict with at all.
+    val pagerState = rememberPagerState(initialPage = tab.ordinal) {
+        Tab.entries.size
+    }
+    LaunchedEffect(tab) {
+        if (pagerState.currentPage != tab.ordinal && !pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage(tab.ordinal)
+        }
+    }
+    LaunchedEffect(pagerState.settledPage) {
+        tab = Tab.entries[pagerState.settledPage]
+    }
     Scaffold(
         modifier = Modifier.blur(blurRadius.dp),
         containerColor = NxBg,
@@ -1139,7 +1159,7 @@ private fun FinderApp() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                         FinderNavItem(
-                            selected = tab == Tab.Home,
+                            selected = pagerState.currentPage == Tab.Home.ordinal,
                             label = "Home",
                             iconRes = R.drawable.ic_nav_home,
                             modifier = Modifier.weight(1f),
@@ -1148,7 +1168,7 @@ private fun FinderApp() {
                             tab = Tab.Home
                         }
                         FinderNavItem(
-                            selected = tab == Tab.Tools,
+                            selected = pagerState.currentPage == Tab.Tools.ordinal,
                             label = "Tools",
                             iconRes = R.drawable.ic_nav_grid,
                             modifier = Modifier.weight(1f),
@@ -1157,7 +1177,7 @@ private fun FinderApp() {
                             tab = Tab.Tools
                         }
                         FinderNavItem(
-                            selected = tab == Tab.Console,
+                            selected = pagerState.currentPage == Tab.Console.ordinal,
                             label = "Console",
                             iconRes = R.drawable.ic_nav_console,
                             modifier = Modifier.weight(1f),
@@ -1166,7 +1186,7 @@ private fun FinderApp() {
                             tab = Tab.Console
                         }
                         FinderNavItem(
-                            selected = tab == Tab.Settings,
+                            selected = pagerState.currentPage == Tab.Settings.ordinal,
                             label = "Settings",
                             iconRes = R.drawable.ic_nav_settings,
                             modifier = Modifier.weight(1f),
@@ -1184,84 +1204,65 @@ private fun FinderApp() {
                 .padding(padding)
                 .background(NxBg)
         ) {
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = {
-                    // Soft, responsive page motion: the new page drifts
-                    // in from the direction of travel on a gentle
-                    // spring, with a fade and a whisper of scale -
-                    // never a hard cut. Console only fades; terminal
-                    // text should not move.
-                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                    if (targetState == Tab.Console || initialState == Tab.Console) {
-                        fadeIn(tween(240)) togetherWith fadeOut(tween(160))
-                    } else if (targetState == Tab.Home) {
-                        // Home settles in place - a soft fade and scale,
-                        // no sideways slide.
-                        (fadeIn(tween(260)) +
-                            scaleIn(
-                                initialScale = 0.965f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.82f, stiffness = 220f
-                                ),
-                            )) togetherWith fadeOut(tween(160))
-                    } else {
-                        (fadeIn(tween(240)) +
-                            slideInHorizontally(
-                                spring(dampingRatio = 0.86f, stiffness = 240f)
-                            ) { w -> dir * w / 12 } +
-                            scaleIn(
-                                initialScale = 0.99f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.86f, stiffness = 240f
-                                ),
-                            )) togetherWith
-                            (fadeOut(tween(150)) +
-                                slideOutHorizontally(
-                                    spring(dampingRatio = 0.9f, stiffness = 300f)
-                                ) { w -> -dir * w / 16 }) using
-                            SizeTransform(clip = false)
-                    }
-                },
-                label = "tabTransition",
-            ) { animatedTab ->
-            when (animatedTab) {
-                Tab.Home -> HomeScreen(
-                    onOpenTools = { tab = Tab.Tools },
-                    onOpenTool = { tool ->
-                        toolRoute = tool
-                        tab = Tab.Tools
-                    },
-                )
-                Tab.Tools -> {
-                    val route = toolRoute
-                    if (route == null) {
-                        ToolsScreen(onOpen = { tool -> toolRoute = tool })
-                    } else {
-                        BackHandler { toolRoute = null }
-                        NativeToolScreen(
-                            tool = route,
-                            onBack = { toolRoute = null },
-                            onOpenConsole = {
-                                FinderSession.start(context)
-                                tab = Tab.Console
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                // A whisper of depth while swiping: the leaving page
+                // eases back and dims, the arriving page settles in.
+                val pageOffset = kotlin.math.abs(
+                    (pagerState.currentPage - page) +
+                        pagerState.currentPageOffsetFraction
+                ).coerceIn(0f, 1f)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = 1f - 0.22f * pageOffset
+                            val sc = 1f - 0.025f * pageOffset
+                            scaleX = sc
+                            scaleY = sc
+                        }
+                ) {
+                    when (Tab.entries[page]) {
+                        Tab.Home -> HomeScreen(
+                            onOpenTools = { tab = Tab.Tools },
+                            onOpenTool = { tool ->
+                                toolRoute = tool
+                                tab = Tab.Tools
                             },
-                            onOpenTool = { toolRoute = it },
+                        )
+                        Tab.Tools -> {
+                            val route = toolRoute
+                            if (route == null) {
+                                ToolsScreen(onOpen = { tool -> toolRoute = tool })
+                            } else {
+                                BackHandler { toolRoute = null }
+                                NativeToolScreen(
+                                    tool = route,
+                                    onBack = { toolRoute = null },
+                                    onOpenConsole = {
+                                        FinderSession.start(context)
+                                        tab = Tab.Console
+                                    },
+                                    onOpenTool = { toolRoute = it },
+                                )
+                            }
+                        }
+                        Tab.Console -> ConsoleScreen(
+                            fontSize = fontSize,
+                            onExitToHome = { tab = Tab.Home },
+                        )
+                        Tab.Settings -> SettingsScreen(
+                            fontSize = fontSize,
+                            onFontSize = {
+                                fontSize = it
+                                prefs.edit().putFloat("font_size_v2", it).apply()
+                            },
                         )
                     }
                 }
-                Tab.Console -> ConsoleScreen(
-                    fontSize = fontSize,
-                    onExitToHome = { tab = Tab.Home },
-                )
-                Tab.Settings -> SettingsScreen(
-                    fontSize = fontSize,
-                    onFontSize = {
-                        fontSize = it
-                        prefs.edit().putFloat("font_size_v2", it).apply()
-                    },
-                )
-            }
             }
         }
     }

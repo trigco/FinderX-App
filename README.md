@@ -4,7 +4,7 @@ A network-recon toolkit for Android — scanner, DNS intelligence, CDN and
 provider discovery — with a fully native Material 3 interface and the
 original FinderX Python engine running underneath.
 
-**Current release: FinderX 1.3.9** (engine 6.0.48)
+**Current release: FinderX 1.3.10** (engine 6.0.48)
 **Download:** https://finderx.mominul.pro — always serves the latest build
 (arm64 and arm32 APKs). The app also updates itself in place.
 
@@ -105,6 +105,8 @@ Versioning is semantic and user-facing (`versionName`, e.g. `1.3.9`);
 
 ## Changelog
 
+- **1.3.10** — Swipeable tabs (HorizontalPager, finger-follow with depth
+  easing; edge back-gesture preserved), gentler Home motion.
 - **1.3.9** — Background update-check worker (notification without opening
   the app), 30-minute in-app recheck, Home fade-settle instead of slide,
   What's-new nested-scroll fix, smaller list icons.
