@@ -1,37 +1,137 @@
-# FinderX — Android App (Phase 1)
+# FinderX
 
-The FinderX network scanner (Python, Termux edition 6.0.39) packaged as a
-standalone Android app. No Termux, no code files to hand out — one APK.
+A network-recon toolkit for Android — scanner, DNS intelligence, CDN and
+provider discovery — with a fully native Material 3 interface and the
+original FinderX Python engine running underneath.
 
-## How it works
+**Current release: FinderX 1.3.9** (engine 6.0.48)
+**Download:** https://finderx.mominul.pro — always serves the latest build
+(arm64 and arm32 APKs). The app also updates itself in place.
 
-- **Engine: untouched.** `app/src/main/assets/finderx.py` is the exact
-  FinderX 6.0.39 source. It runs on Chaquopy (Python 3.12) inside the app.
-  At first launch the Kotlin side copies it to internal storage and runs it
-  with `runpy` as `__main__`.
-- **Console:** the app feeds the engine a bridged stdin/stdout. stdout text
-  (ANSI included) is rendered by a small VT grid (`AnsiConsole.kt`), so the
-  live scan board works like in Termux. `input()` reads lines the user
-  sends from the console input box.
-- **Real network info:** the engine already supports a "native Android
-  bridge" JSON (`FINDERX_NETWORK_BRIDGE`) and gives it top priority over
-  getprop fallbacks. `NetworkBridge.kt` writes that JSON from
-  ConnectivityManager (DNS servers, gateway, interface, operator) every
-  15 s from the foreground service. This is what fixes
-  "No DNS IP is currently visible".
-- **No mid-scan kills:** the Python session runs inside `ScanService`, a
-  foreground service with a persistent notification.
-- **Expiry:** same as the protected Termux build — the app stops starting
-  sessions after 2026-12-31 (`FinderSession.EXPIRY`).
+## What it does
 
-## Layout
+- **Network Scanner** — IP, CIDR, range and wildcard targets over
+  HTTP/HTTPS, DNS, DoH and DoT, with Hits / Redirects / Other / Errors
+  outcomes, pause/resume and checkpoint recovery.
+- **Wildcard Range Scan** — partial-octet wildcards (e.g. `104.42.1xx.2xx`)
+  with a seven-probe DNS battery per DNS-active host
+  (A · NS · TXT · RND · DPI · EDNS · NXD) and an honest score.
+- **Provider CIDR Ranges** — scan a provider's official ranges, whole or
+  per-CIDR subsets, streamed so memory stays flat on huge ranges.
+- **DNS tools** — resolver inspect, single lookup, multi-resolver compare
+  with presets, interception detection (reply source validation) and DPI
+  canary judging against dns.google's published key.
+- **Response Analyzer Pro** — one-shot HTTP/HTTPS checks, redirect rules,
+  TLS-handshake hits, TLS chain viewer.
+- **CDN / Content Delivery finder**, Dosu, DNS Resolver Pro, Provider
+  Intelligence DB, import/export (TXT/JSON/CSV/XLSX), history, custom rules.
+- **Console** — the original Termux console experience as a fallback tab,
+  with a custom ANSI renderer and live typing.
+- **Universal installer** — installs `.apk` files and split bundles
+  (`.apks` / `.xapk` / `.apkm`, including OBB placement) through its own
+  premium installer screen, with real failure reasons.
+- **In-app updater** — Material 3 bottom sheet with logo, verified badge
+  and an icon What's-new list; background update checks post a
+  notification even while the app is closed; downloads resume and are
+  cached so a failed install never re-downloads.
 
-- `app/src/main/python/launcher.py` — stdio/env bridge into the engine
-- `app/src/main/java/com/finderx/app/` — `MainActivity` (Home/Console/
-  Settings), `console/`, `net/`, `python/`, `service/`
+Design language: Material 3 Expressive, matte surfaces, full-palette
+themes (dynamic color on Android 12+), spring-based page motion,
+staggered card entrances, docked sheet-style bottom navigation.
+Layouts adapt to any screen ratio; minimum Android 8.0 (API 26).
 
-## Build
+## Architecture
 
-CI (`.github/workflows/build.yml`) builds per-ABI debug APKs
-(arm64-v8a + armeabi-v7a) on every push. Debug builds use a fresh signing
-key per CI run — uninstall the previous build before installing a new one.
+- **UI:** Kotlin + Jetpack Compose + Material 3 (single activity;
+  Home / Tools / Console / Settings).
+- **Engine:** the FinderX Python engine (single file, stdlib + `requests`)
+  runs on Chaquopy (Python 3.11) inside the app. The engine ships as an
+  encrypted asset and is decrypted in memory only; the app verifies its
+  own signing certificate before starting.
+- **Bridge:** `app/src/main/python/native_api.py` imports the engine as a
+  module and exposes JSON-in/JSON-out functions; Kotlin calls them off the
+  UI thread via Chaquopy. API failures return as data, never as crashes.
+  Note: Chaquopy passes arguments **positionally** — parameter order in
+  bridge functions is part of the contract.
+- **Sync rule:** the Termux `.py` and the app share one engine. Whenever
+  the engine changes, both are updated together; they must never drift.
+- **Network bridge:** `net/NetworkBridge.kt` publishes real device network
+  state (DNS servers, gateway, interface, operator of the active data SIM)
+  for the engine and the Home screen.
+- **Per-ABI builds:** `arm64` (arm64-v8a) and `arm32` (armeabi-v7a)
+  flavors. Python 3.11 is required (3.12+ dropped 32-bit).
+
+### Key files
+
+| Path | What |
+| --- | --- |
+| `app/src/main/java/com/finderx/app/MainActivity.kt` | App shell, Home, Console, Settings, update sheet, installer screen |
+| `app/src/main/java/com/finderx/app/NativeScreens.kt` | Theme/palettes, Tools, Scanner and most native tool screens |
+| `app/src/main/java/com/finderx/app/ToolScreens.kt` | DNS tool screens |
+| `app/src/main/java/com/finderx/app/Updater.kt` | Update check, download (cache + resume), install routing, notification |
+| `app/src/main/java/com/finderx/app/UpdateWorker.kt` | Background periodic update check |
+| `app/src/main/java/com/finderx/app/InstallReceiver.kt` | PackageInstaller results → notification + saved outcome |
+| `app/src/main/python/native_api.py` | Python bridge into the engine |
+| `app/src/main/python/engine_loader.py` | Encrypted-engine loader |
+| `release-notes.txt` | What's-new text shipped with the next release |
+
+## Build and release
+
+CI (`.github/workflows/build.yml`, workflow name **build-apk**) builds and
+publishes on every push to `main`:
+
+1. Builds per-ABI APKs (JDK 17, Gradle 8.13).
+2. Signs with the project's stable release key, so every update installs
+   in place over the previous one. The signing key is maintainer-held;
+   losing it would break in-place updates for existing users.
+3. Publishes a GitHub Release tagged `v<versionName>` containing both APKs
+   and `latest.json` (versionCode, versionName, notes). The in-app updater
+   and the download site read `latest.json`, so both always serve the
+   newest build automatically.
+
+Versioning is semantic and user-facing (`versionName`, e.g. `1.3.9`);
+`versionCode` increments silently and is never shown in the UI.
+
+**Release checklist** (every release, no exceptions):
+
+1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
+2. Rewrite `release-notes.txt` — first line `What's new in FinderX X.Y.Z`,
+   then one `•` bullet per change, title first (`• Title: description`).
+   The updater renders these as the icon What's-new list.
+3. Update this README: current release line and the changelog below.
+4. Push; verify the **build-apk** run is green (a separate Pages workflow
+   also runs on push — do not mistake it for the APK build) and that
+   `https://finderx.mominul.pro/latest.json` shows the new version.
+
+## Changelog
+
+- **1.3.9** — Background update-check worker (notification without opening
+  the app), 30-minute in-app recheck, Home fade-settle instead of slide,
+  What's-new nested-scroll fix, smaller list icons.
+- **1.3.8** — Soft spring page motion (directional tab drift), animated
+  nav icon pop with stretching indicator, staggered Tools/Settings cards.
+- **1.3.7** — Update bottom sheet + notification with one-day snooze,
+  verify-ring icon What's-new list with PREMIUM mark, upgraded Settings
+  updater (status pill, icon list, state-aware pill).
+- **1.3.5** — Engine 6.0.48: instant DPI verdict via dns.google published
+  key; borderless docked sheet navigation.
+- **1.3.3** — Engine 6.0.47 DPI canary fix; premium installer screen.
+- **1.3.0** — Seven-probe DNS battery with pills and FULL ACTIVE mark;
+  Home operator follows the active data SIM.
+- **1.2.0** — Universal installer: APK + split bundles (.apks/.xapk/.apkm)
+  with OBB placement.
+- **1.0.0** — Semantic versioning replaces build numbers everywhere;
+  real What's-new notes in the updater.
+
+## Notes for maintainers
+
+- The engine is the product: never drop features, downgrade, or change
+  its architecture without the owner's explicit say-so. Termux
+  compatibility of the `.py` must never break.
+- System DNS is primary; DoH is fallback or explicit choice. CDN, Server
+  and Provider are always separate fields. No evidence means
+  "Not Disclosed" — never guess.
+- Some ISPs intercept port-53 DNS; results carry source-IP evidence and
+  interception warnings rather than presenting fake success.
+- R8/minification is intentionally off: it risks breaking the
+  Chaquopy/Python bridge in ways CI cannot catch.
