@@ -2031,7 +2031,53 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
             Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            FxCaption("FINDERX INSTALLER")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(AppThemeState.accentSoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_download),
+                        contentDescription = null,
+                        tint = FinderGreen,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        "FinderX Installer",
+                        color = NxInk,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 19.sp,
+                    )
+                    Text(
+                        "Installs APKs and split bundles",
+                        color = FinderMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(AppThemeState.accentSoft)
+                        .border(1.dp, FinderGreen.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        "UNIVERSAL",
+                        color = FinderGreen,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.5.sp,
+                    )
+                }
+            }
             if (error != null) {
                 FxH2("Cannot install")
                 Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
@@ -2048,15 +2094,25 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                 FxCaption("Reading the package…")
                 Spacer(Modifier.weight(1f))
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = NxSurface),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, NxBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                Row(
+                    Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                     if (iconBmp != null) {
                         Image(
                             iconBmp!!.asImageBitmap(),
                             contentDescription = null,
-                            modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)),
+                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)),
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         FxH2(appLabel.ifBlank { pkgName })
                         FxCaption(pkgName)
                         // Some apps ship no versionName at all - fall
@@ -2067,14 +2123,21 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                             code > 0 -> "build $code"
                             else -> "version unknown"
                         }
-                        Text(
-                            if (oldVersion != null || oldCode > 0) {
-                                "${verText(oldVersion, oldCode)}  →  ${verText(newVersion, newCode)}"
-                            } else {
-                                "New install · ${verText(newVersion, newCode)}"
-                            },
-                            color = FinderGreen, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                        )
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(AppThemeState.accentSoft)
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                if (oldVersion != null || oldCode > 0) {
+                                    "${verText(oldVersion, oldCode)}  →  ${verText(newVersion, newCode)}"
+                                } else {
+                                    "New install · ${verText(newVersion, newCode)}"
+                                },
+                                color = FinderGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                            )
+                        }
                         if (bundle) {
                             val totalMb = parts.sumOf { it.length() } / 1_000_000.0
                             FxCaption(
@@ -2085,6 +2148,7 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                         }
                     }
                 }
+                }
                 if (notes.isNotBlank()) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = NxSurface),
@@ -2092,7 +2156,34 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                         border = BorderStroke(1.dp, NxBorder),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(notes, Modifier.padding(14.dp), color = NxInk, fontSize = 13.sp)
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(26.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(AppThemeState.accentSoft),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_sparkle),
+                                        contentDescription = null,
+                                        tint = FinderGreen,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                                Text(
+                                    "What's new",
+                                    color = NxInk,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.5.sp,
+                                )
+                            }
+                            Text(notes, color = NxInk, fontSize = 13.sp)
+                        }
                     }
                 }
                 when (phase) {
@@ -2168,8 +2259,13 @@ private fun InstallScreen(source: Intent, onDone: () -> Unit) {
                     ) {
                         Text(if (oldVersion != null) "Install update" else "Install", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
-                    TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) {
-                        Text("Not now", color = FinderMuted)
+                    OutlinedButton(
+                        onClick = onDone,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, NxBorder),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Text("Not now", color = FinderMuted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     }
                 }
             }
