@@ -27,6 +27,7 @@ object NetworkBridge {
         val networkType: String = "",
         val transports: List<String> = emptyList(),
         val operator: String = "",
+        val wifiName: String = "",
         val privateDns: String = "",
         val validated: Boolean = false,
         val metered: Boolean = false,
@@ -60,6 +61,21 @@ object NetworkBridge {
                 ?: tm?.simOperatorName?.takeIf { it.isNotBlank() }
                 ?: "")
         } catch (e: Exception) {
+            ""
+        }
+
+        // The connected WiFi name (SSID). Android only reveals it with
+        // location permission; without it the value stays blank and the
+        // UI offers to ask - it must never fall back to the SIM carrier.
+        val wifiName = if (kind == "WiFi") {
+            try {
+                val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                wm?.connectionInfo?.ssid?.trim()?.trim('"')
+                    ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" } ?: ""
+            } catch (e: Exception) {
+                ""
+            }
+        } else {
             ""
         }
 
@@ -127,7 +143,8 @@ object NetworkBridge {
             iface = lp.interfaceName ?: "",
             networkType = networkType,
             transports = transports,
-            operator = operator,
+            operator = if (kind == "Mobile") operator else "",
+            wifiName = wifiName,
             privateDns = privateDns,
             validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: false,
             metered = caps?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) } ?: false,
@@ -146,6 +163,7 @@ object NetworkBridge {
             put("interface", snap.iface)
             put("network_type", snap.networkType)
             put("transports", JSONArray(snap.transports))
+            put("wifi_name", snap.wifiName)
         }
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")

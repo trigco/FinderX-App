@@ -79,10 +79,17 @@ def start(bridge, script_path, bridge_json_path, columns, cert_hash=""):
             runpy.run_path(str(script_path), run_name="__main__")
     except SystemExit:
         pass
-    except BaseException:
-        import traceback
-
-        traceback.print_exc()
+    except EOFError:
+        # The user stopped the session (stdin closed). That is a normal
+        # exit, not a crash - no traceback, no file paths on screen.
+        pass
+    except BaseException as exc:
+        # Keep failures honest but clean: one short line, never the
+        # internal traceback with chaquopy/asset file paths.
+        try:
+            bridge.write("\r\n[Engine stopped: %s]\r\n" % type(exc).__name__)
+        except Exception:
+            pass
     finally:
         try:
             bridge.sessionEnded()

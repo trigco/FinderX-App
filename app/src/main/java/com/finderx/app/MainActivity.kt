@@ -16,9 +16,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -512,13 +514,23 @@ private fun FinderApp() {
             Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .background(Color.Black)
+                .background(NxBg)
         ) {
             AnimatedContent(
                 targetState = tab,
                 transitionSpec = {
-                    (fadeIn() + slideInHorizontally { w -> w / 14 }) togetherWith
-                        (fadeOut() + slideOutHorizontally { w -> -w / 14 })
+                    // Each tab arrives its own way - Home settles in with
+                    // a soft scale, Tools rises, Console simply fades
+                    // (terminal content should not slide), Settings slides.
+                    when (targetState) {
+                        Tab.Home -> (fadeIn(tween(320)) + scaleIn(initialScale = 0.965f, animationSpec = tween(320))) togetherWith
+                            fadeOut(tween(180))
+                        Tab.Tools -> (fadeIn(tween(260)) + slideInVertically(tween(300)) { h -> h / 9 }) togetherWith
+                            fadeOut(tween(160))
+                        Tab.Console -> fadeIn(tween(240)) togetherWith fadeOut(tween(160))
+                        Tab.Settings -> (fadeIn(tween(260)) + slideInHorizontally(tween(300)) { w -> w / 10 }) togetherWith
+                            (fadeOut(tween(160)) + slideOutHorizontally(tween(240)) { w -> -w / 14 })
+                    }
                 },
                 label = "tabTransition",
             ) { animatedTab ->
@@ -584,6 +596,9 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
         }
     }
     var snap by remember { mutableStateOf(NetworkBridge.snapshot(context)) }
+    val wifiPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { snap = NetworkBridge.snapshot(context) }
     LaunchedEffect(Unit) {
         while (true) {
             snap = NetworkBridge.snapshot(context)
@@ -678,11 +693,22 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
                         )
                         Text(
                             listOfNotNull(
+                                snap.wifiName.takeIf { it.isNotBlank() },
                                 snap.operator.takeIf { it.isNotBlank() },
                                 snap.iface.takeIf { it.isNotBlank() },
                             ).joinToString(" · ").ifBlank { "Read directly from Android" },
                             color = FinderMuted, fontSize = 12.sp,
                         )
+                        if (snap.transports.contains("WIFI") && snap.wifiName.isBlank()) {
+                            Text(
+                                "Show WiFi name",
+                                color = FinderGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { wifiPermLauncher.launch(android.Manifest.permission.ACCESS_FINE_LOCATION) }
+                                    .padding(vertical = 2.dp),
+                            )
+                        }
                     }
                     Card(
                         colors = CardDefaults.cardColors(
@@ -870,9 +896,11 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
         if (boxWidthPx <= 0) return@LaunchedEffect
         val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = fontSize.sp)
         val tenCharsPx = measurer.measure("MMMMMMMMMM", style).size.width
-        if (tenCharsPx <= 0) return@LaunchedEffect
+        val tenBlocksPx = measurer.measure("██████████", style).size.width
+        val charPx = maxOf(tenCharsPx, tenBlocksPx) / 10f
+        if (charPx <= 0f) return@LaunchedEffect
         val paddingPx = (16.dp).value * context.resources.displayMetrics.density
-        val cols = (((boxWidthPx - paddingPx) * 10f) / tenCharsPx).toInt().coerceIn(40, 200)
+        val cols = ((boxWidthPx - paddingPx) / charPx).toInt().coerceIn(24, 200)
         if (cols != FinderSession.columns) {
             FinderSession.columns = cols
             PythonRunner.setColumns(cols)
