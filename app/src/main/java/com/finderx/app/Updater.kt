@@ -183,7 +183,23 @@ object Updater {
         return try {
             installSession(ctx, file, buildLabel)
         } catch (e: Exception) {
-            installLegacy(ctx, file)
+            // Custom mode stays in our world: if the session cannot
+            // even start, record the reason for the Settings card
+            // instead of silently throwing the user into the system
+            // "Open with" chooser like the legacy path does.
+            try {
+                ctx.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(
+                        "install_result",
+                        "FAIL|Custom installer could not start: " +
+                            (e.message ?: e.javaClass.simpleName),
+                    )
+                    .putLong("install_result_ts", System.currentTimeMillis())
+                    .apply()
+            } catch (ignored: Exception) {
+            }
+            true
         }
     }
 

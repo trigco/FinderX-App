@@ -1053,8 +1053,11 @@ private fun ScanNative() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Text(
                                     row.optString("scheme").uppercase(),
                                     color = NxGreen, fontWeight = FontWeight.Bold, fontSize = 11.sp,
@@ -1062,24 +1065,34 @@ private fun ScanNative() {
                                 Text(
                                     row.optString("host"),
                                     fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
+                                val prov = row.optString("provider")
+                                if (prov.isNotBlank()) {
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(NxSurfaceHi)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    ) {
+                                        Text(prov, color = NxMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    }
+                                }
                             }
-                            val prov = row.optString("provider")
-                            if (prov.isNotBlank()) {
-                                Text(prov, color = NxMuted, fontSize = 11.sp)
-                            }
+                            val kind = row.optString("kind")
+                            Text(
+                                shortOutcome(row.optString("code")),
+                                fontWeight = FontWeight.Medium, fontSize = 11.5.sp,
+                                color = when (kind) {
+                                    "hit" -> NxGreen
+                                    "redirect" -> NxAmber
+                                    "error" -> NxRed
+                                    else -> NxMuted
+                                },
+                            )
                         }
-                        val kind = row.optString("kind")
-                        Text(
-                            row.optString("code"),
-                            fontWeight = FontWeight.Bold, fontSize = 12.sp,
-                            color = when (kind) {
-                                "hit" -> NxGreen
-                                "redirect" -> NxAmber
-                                "error" -> NxRed
-                                else -> NxMuted
-                            },
-                        )
                     }
                 }
             }
@@ -1274,6 +1287,24 @@ internal fun FlowChips(
                 )
             }
         }
+    }
+}
+
+/** Short, human outcome labels for scan rows: the engine's raw codes
+ *  (TCP_CONNECT_TIMEOUT and friends) are too long for a result row. */
+fun shortOutcome(code: String): String = when (code) {
+    "TCP_CONNECT_TIMEOUT" -> "Timeout"
+    "TCP_CONNECT_REFUSED", "CONNECTION_REFUSED" -> "Refused"
+    "TCP_CONNECT_ERROR" -> "Connect error"
+    "TLS_HANDSHAKE_FAILED", "TLS_ERROR", "TLS_FAIL" -> "TLS failed"
+    "DNS_ERROR", "DNS_FAIL", "DNS_NO_ANSWER" -> "DNS failed"
+    "TIMEOUT", "READ_TIMEOUT" -> "Timeout"
+    "TLS_HANDSHAKED_NO_HTTP" -> "TLS ok, no HTTP"
+    else -> if (code.length > 14 && code.all { it.isUpperCase() || it == '_' || it.isDigit() }) {
+        code.split('_').joinToString(" ") { w -> w.lowercase() }
+            .replaceFirstChar { it.uppercase() }
+    } else {
+        code
     }
 }
 

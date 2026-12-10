@@ -1,3 +1,3 @@
-What's new in FinderX 1.0.2
-• No more re-downloading after a failed install: the downloaded update is kept and reused — the install can be retried instantly. Interrupted downloads also resume from where they stopped instead of starting over.
-• Settings is tidier: the Installer choice has its own card, and the App update card shows the last install result with its reason.
+What's new in FinderX 1.0.3
+• Scan results are easier to read: short labels ("Timeout", "Refused") instead of long codes like TCP_CONNECT_TIMEOUT, the provider sits in a small tag beside the address, and long hostnames no longer get squeezed out.
+• Custom installer: if it cannot start, you now get the reason in Settings instead of being thrown into the system "Open with" chooser.
