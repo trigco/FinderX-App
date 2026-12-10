@@ -565,12 +565,13 @@ private fun FinderApp() {
                 color = FinderSurface,
                 border = BorderStroke(1.dp, NxBorder),
             ) {
-                        Modifier
-                            .navigationBarsPadding()
-                            .height(72.dp)
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                Row(
+                    Modifier
+                        .navigationBarsPadding()
+                        .height(72.dp)
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                         FinderNavItem(
                             selected = tab == Tab.Home,
                             label = "Home",
