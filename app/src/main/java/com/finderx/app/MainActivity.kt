@@ -80,6 +80,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -125,6 +126,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -331,6 +336,269 @@ private fun FinderNavItem(
     }
 }
 
+/** Splits release notes into bullet items (continuation lines join
+ *  the item above them), dropping the "What's new in..." heading. */
+private fun parseNoteItems(notes: String): List<String> {
+    val lines = notes.lineSequence()
+        .dropWhile { it.trim().startsWith("What's new") }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toList()
+    val items = mutableListOf<String>()
+    for (line in lines) {
+        if (line.startsWith("\u2022") || items.isEmpty()) {
+            items.add(line.removePrefix("\u2022").trim())
+        } else {
+            items[items.lastIndex] = items.last() + " " + line
+        }
+    }
+    return items.filter { it.isNotBlank() }
+        .ifEmpty { listOf("A newer FinderX build is ready.") }
+}
+
+/** The FinderX logo tile with the verified badge on its corner -
+ *  shared by the update sheet and the Settings update card. */
+@Composable
+private fun LogoBadgeTile(size: Int) {
+    Box {
+        Box(
+            Modifier
+                .size(size.dp)
+                .clip(RoundedCornerShape((size * 0.31f).dp))
+                .background(AppThemeState.accentSoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_brand),
+                contentDescription = null,
+                tint = FinderGreen,
+                modifier = Modifier.size((size * 0.59f).dp),
+            )
+        }
+        val badge = (size * 0.375f).dp
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 5.dp, y = 5.dp)
+                .size(badge)
+                .clip(CircleShape)
+                .background(NxSurface)
+                .padding(2.5.dp)
+                .clip(CircleShape)
+                .background(FinderGreen),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_check),
+                contentDescription = "Verified",
+                tint = NxOnAccent,
+                modifier = Modifier.size(badge * 0.54f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerifiedPill() {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(AppThemeState.accentSoft)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_check),
+            contentDescription = null,
+            tint = FinderGreen,
+            modifier = Modifier.size(10.dp),
+        )
+        Text(
+            "VERIFIED",
+            fontFamily = ManropeFamily,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 9.5.sp,
+            letterSpacing = 0.8.sp,
+            color = FinderGreen,
+        )
+    }
+}
+
+@Composable
+private fun StatusPill(label: String, hot: Boolean) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (hot) AppThemeState.accentSoft else NxSurfaceHi)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            painterResource(if (hot) R.drawable.ic_sparkle else R.drawable.ic_check),
+            contentDescription = null,
+            tint = if (hot) FinderGreen else NxMuted,
+            modifier = Modifier.size(10.dp),
+        )
+        Text(
+            label,
+            fontFamily = ManropeFamily,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 9.5.sp,
+            letterSpacing = 0.8.sp,
+            color = if (hot) FinderGreen else NxMuted,
+        )
+    }
+}
+
+/** The What's new card: sparkle heading, PREMIUM mark, and the update
+ *  list as icon-tile items with bold lead-ins. Shared by the update
+ *  sheet and the Settings update card. */
+@Composable
+private fun WhatsNewCard(notes: String, maxListHeight: Int) {
+    val noteItems = remember(notes) { parseNoteItems(notes) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(NxSurfaceHi)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(AppThemeState.accentSoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_sparkle),
+                    contentDescription = null,
+                    tint = FinderGreen,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Text(
+                "What's new",
+                fontFamily = ManropeFamily,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 15.sp,
+                color = NxInk,
+            )
+            Spacer(Modifier.weight(1f))
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(AppThemeState.accentSoft)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_sparkle),
+                    contentDescription = null,
+                    tint = FinderGreen,
+                    modifier = Modifier.size(10.dp),
+                )
+                Text(
+                    "PREMIUM",
+                    fontFamily = ManropeFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.8.sp,
+                    color = FinderGreen,
+                )
+            }
+        }
+        Column(
+            Modifier
+                .heightIn(max = maxListHeight.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            noteItems.forEach { item ->
+                Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                    // Verify-ring tile: the circled-mark language of a
+                    // verified row, with the item's own icon inside so
+                    // the list still scans by topic.
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(AppThemeState.accentSoft)
+                            .border(
+                                1.5.dp,
+                                FinderGreen.copy(alpha = 0.55f),
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(updateItemIcon(item)),
+                            contentDescription = null,
+                            tint = FinderGreen,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                    val leadEnd = item.indexOf(": ")
+                    Text(
+                        buildAnnotatedString {
+                            if (leadEnd in 1..48) {
+                                withStyle(
+                                    SpanStyle(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = NxInk,
+                                    )
+                                ) {
+                                    append(item.substring(0, leadEnd + 1))
+                                }
+                                append(item.substring(leadEnd + 1))
+                            } else {
+                                append(item)
+                            }
+                        },
+                        fontFamily = ManropeFamily,
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
+                        color = NxInk.copy(alpha = 0.88f),
+                        modifier = Modifier.padding(top = 5.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Picks the What's new icon tile for one update item by keyword, so
+ *  the list reads premium at a glance instead of plain bullets. */
+private fun updateItemIcon(text: String): Int {
+    val t = text.lowercase()
+    return when {
+        "notificat" in t || "reminder" in t -> R.drawable.ic_bell
+        "settings" in t -> R.drawable.ic_nav_settings
+        "sheet" in t || "icon" in t || "design" in t || "theme" in t ||
+            "palette" in t || "color" in t || "nav" in t -> R.drawable.ic_tool_palette
+        "dns" in t -> R.drawable.ic_tool_dns
+        "scan" in t -> R.drawable.ic_tool_scan
+        "speed" in t || "fast" in t || "performance" in t -> R.drawable.ic_bolt
+        "verif" in t || "secur" in t || "protect" in t || "badge" in t -> R.drawable.ic_shield
+        "download" in t || "install" in t -> R.drawable.ic_download
+        "sync" in t || "provider" in t -> R.drawable.ic_tool_sync
+        "history" in t -> R.drawable.ic_tool_history
+        "export" in t -> R.drawable.ic_export
+        "share" in t -> R.drawable.ic_share
+        "import" in t -> R.drawable.ic_tool_import
+        "fix" in t || "bug" in t || "crash" in t -> R.drawable.ic_check
+        else -> R.drawable.ic_sparkle
+    }
+}
+
 /**
  * The update sheet: a Material 3 bottom sheet - docked, rounded top
  * corners, drag handle, the same sheet language as the bottom nav -
@@ -350,12 +618,6 @@ private fun UpdateSheet(
     onLater: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val notesBody = remember(info.notes) {
-        info.notes.lineSequence()
-            .dropWhile { it.trim().startsWith("What's new") }
-            .joinToString("\n").trim()
-            .ifBlank { "A newer FinderX build is ready." }
-    }
     ModalBottomSheet(
         onDismissRequest = onLater,
         sheetState = sheetState,
@@ -380,41 +642,7 @@ private fun UpdateSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    Box(
-                        Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(AppThemeState.accentSoft),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_brand),
-                            contentDescription = null,
-                            tint = FinderGreen,
-                            modifier = Modifier.size(38.dp),
-                        )
-                    }
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .offset(x = 5.dp, y = 5.dp)
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(NxSurface)
-                            .padding(2.5.dp)
-                            .clip(CircleShape)
-                            .background(FinderGreen),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_check),
-                            contentDescription = "Verified",
-                            tint = NxOnAccent,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                }
+                LogoBadgeTile(64)
                 Spacer(Modifier.width(16.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
@@ -478,51 +706,7 @@ private fun UpdateSheet(
                     }
                 }
             }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(NxSurfaceHi)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(AppThemeState.accentSoft),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_sparkle),
-                            contentDescription = null,
-                            tint = FinderGreen,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    Text(
-                        "What's new",
-                        fontFamily = ManropeFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.sp,
-                        color = NxInk,
-                    )
-                }
-                Text(
-                    notesBody,
-                    fontFamily = ManropeFamily,
-                    fontSize = 13.5.sp,
-                    lineHeight = 20.sp,
-                    color = NxInk.copy(alpha = 0.88f),
-                    modifier = Modifier
-                        .heightIn(max = 230.dp)
-                        .verticalScroll(rememberScrollState()),
-                )
-            }
+            WhatsNewCard(info.notes, 250)
             if (pct >= 0) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -1654,70 +1838,223 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             val updateScope = rememberCoroutineScope()
-            var updateState by remember { mutableStateOf("Current build — ${Updater.currentCode(context)}") }
+            var checking by remember { mutableStateOf(false) }
+            var checkedLatest by remember { mutableStateOf(false) }
+            var updateError by remember { mutableStateOf<String?>(null) }
             var pendingUpdate by remember { mutableStateOf<Updater.Info?>(null) }
             var downloadPct by remember { mutableStateOf(-1) }
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ToolIcon(R.drawable.ic_tool_sync, size = 36)
-                    Column(Modifier.weight(1f)) {
+            val currentName = remember { Updater.currentName(context) }
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    LogoBadgeTile(52)
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         FxCardTitle("App update")
-                        Text(updateState, color = FinderMuted, fontSize = 12.sp)
+                        Text(
+                            "FinderX v$currentName",
+                            color = FinderMuted,
+                            fontFamily = ManropeFamily,
+                            fontSize = 12.5.sp,
+                        )
+                    }
+                    when {
+                        pendingUpdate != null -> StatusPill("UPDATE AVAILABLE", hot = true)
+                        checkedLatest -> StatusPill("UP TO DATE", hot = false)
+                        else -> VerifiedPill()
                     }
                 }
-                if (downloadPct >= 0) {
-                    WavyProgress(downloadPct / 100f, Modifier.fillMaxWidth())
-                    Text("Downloading FinderX ${pendingUpdate?.name ?: ""}… $downloadPct%", color = FinderMuted, fontSize = 12.sp)
+                when {
+                    downloadPct >= 0 -> Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Downloading FinderX ${pendingUpdate?.name ?: ""}\u2026",
+                                fontFamily = ManropeFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = NxMuted,
+                            )
+                            Text(
+                                "$downloadPct%",
+                                fontFamily = ManropeFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp,
+                                color = FinderGreen,
+                            )
+                        }
+                        WavyProgress(downloadPct / 100f, Modifier.fillMaxWidth())
+                    }
+                    pendingUpdate != null -> WhatsNewCard(pendingUpdate!!.notes, 190)
+                    checking -> Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = FinderGreen,
+                            strokeWidth = 2.5.dp,
+                        )
+                        Text(
+                            "Checking for updates\u2026",
+                            fontFamily = ManropeFamily,
+                            fontSize = 13.5.sp,
+                            color = NxMuted,
+                        )
+                    }
+                    checkedLatest -> Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(AppThemeState.accentSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_check),
+                                contentDescription = null,
+                                tint = FinderGreen,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Column {
+                            Text(
+                                "You're on the latest version",
+                                fontFamily = ManropeFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = NxInk,
+                            )
+                            Text(
+                                "FinderX v$currentName is the newest build.",
+                                fontFamily = ManropeFamily,
+                                fontSize = 12.sp,
+                                color = NxMuted,
+                            )
+                        }
+                    }
+                    else -> FxCaption(
+                        "Installs over this app \u2014 data and settings stay. " +
+                            "The app also checks once a day on its own and " +
+                            "shows the update sheet."
+                    )
                 }
+                if (updateError != null && downloadPct < 0) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_close),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            updateError!!,
+                            fontFamily = ManropeFamily,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                val updateBtnInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         val info = pendingUpdate
                         if (info == null) {
                             updateScope.launch {
-                                updateState = "Checking…"
+                                checking = true
+                                updateError = null
                                 try {
                                     val found = Updater.check(context)
                                     if (found == null) {
-                                        updateState = "You're on the latest version"
+                                        checkedLatest = true
                                     } else {
                                         pendingUpdate = found
-                                        updateState = "FinderX ${found.name} available"
+                                        checkedLatest = false
                                     }
                                 } catch (e: Exception) {
-                                    updateState = "Check failed — ${e.message ?: "network error"}"
+                                    updateError =
+                                        "Check failed \u2014 check your connection and try again."
                                 }
+                                checking = false
                             }
                         } else {
                             updateScope.launch {
+                                updateError = null
                                 try {
                                     downloadPct = 0
-                                    val file = Updater.download(context, info) { pct -> downloadPct = pct }
+                                    val file = Updater.download(context, info) { pct ->
+                                        downloadPct = pct
+                                    }
                                     downloadPct = -1
-                                    if (!Updater.install(context, file, info.name, info.notes)) {
-                                        updateState = "Allow “install unknown apps” for FinderX, then tap Update again"
+                                    if (!Updater.install(
+                                            context, file, info.name, info.notes
+                                        )
+                                    ) {
+                                        updateError = "Allow \u201cinstall unknown apps\u201d " +
+                                            "for FinderX, then tap Update again."
                                     }
                                 } catch (e: Exception) {
                                     downloadPct = -1
-                                    updateState = "Download failed — ${e.message ?: "network error"}"
+                                    updateError =
+                                        "Download failed \u2014 check your connection and try again."
                                 }
                             }
                         }
                     },
-                    enabled = downloadPct < 0,
-                    colors = ButtonDefaults.buttonColors(containerColor = FinderGreen, contentColor = NxOnAccent),
+                    enabled = !checking && downloadPct < 0,
+                    interactionSource = updateBtnInteraction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FinderGreen,
+                        contentColor = NxOnAccent,
+                        disabledContainerColor = FinderGreen.copy(alpha = 0.45f),
+                        disabledContentColor = NxOnAccent,
+                    ),
                     shape = RoundedCornerShape(50),
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .pressScale(updateBtnInteraction),
                 ) {
-                    Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(19.dp))
+                    Icon(
+                        painterResource(
+                            if (pendingUpdate != null) {
+                                R.drawable.ic_download
+                            } else {
+                                R.drawable.ic_tool_sync
+                            }
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                    )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (pendingUpdate == null) "Check for updates" else "Update to FinderX ${pendingUpdate!!.name}",
-                        fontWeight = FontWeight.Bold,
+                        when {
+                            checking -> "Checking\u2026"
+                            downloadPct >= 0 -> "Downloading $downloadPct%"
+                            pendingUpdate != null ->
+                                "Download & install v${pendingUpdate!!.name}"
+                            checkedLatest -> "Check again"
+                            else -> "Check for updates"
+                        },
+                        fontFamily = ManropeFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
                     )
-                }
-                FxCaption("Installs over this app — data and settings stay. The app also checks once a day on its own.")
-                pendingUpdate?.notes?.takeIf { it.isNotBlank() }?.let { n ->
-                    Text(n, color = NxInk, fontSize = 13.sp)
                 }
                 // Last install outcome - the custom installer saves
                 // it, so a failure reason lives here in the app too,
@@ -1732,22 +2069,34 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                     onDispose { if (lc != null) lc.removeObserver(obs) }
                 }
                 val lastResult = remember(resumeTick) {
-                    context.getSharedPreferences("finderx_ui", android.content.Context.MODE_PRIVATE)
-                        .getString("install_result", null)
+                    context.getSharedPreferences(
+                        "finderx_ui", android.content.Context.MODE_PRIVATE
+                    ).getString("install_result", null)
                 }
                 if (!lastResult.isNullOrBlank()) {
                     val okRes = lastResult.startsWith("OK|")
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(NxSurfaceHi)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Icon(
-                            painterResource(if (okRes) R.drawable.ic_check else R.drawable.ic_close),
+                            painterResource(
+                                if (okRes) R.drawable.ic_check else R.drawable.ic_close
+                            ),
                             contentDescription = null,
                             tint = if (okRes) FinderGreen else MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(15.dp),
                         )
                         Text(
                             "Last install: " + lastResult.substringAfter("|"),
-                            color = if (okRes) FinderGreen else MaterialTheme.colorScheme.error,
+                            fontFamily = ManropeFamily,
                             fontSize = 12.5.sp,
+                            color = if (okRes) FinderGreen else MaterialTheme.colorScheme.error,
                         )
                     }
                 }
