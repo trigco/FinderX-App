@@ -62,6 +62,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -96,12 +100,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
@@ -1042,39 +1048,78 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
         }
 
         if (running) {
+            // Modern compact composer: one tonal pill for typing and a
+            // circular send key - the old outlined field + wide button
+            // looked basic and ate vertical space.
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(8.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    singleLine = true,
-                    placeholder = { Text("Type here, then Send…") },
-                    modifier = Modifier.weight(1f),
-                )
-                Button(
-                    onClick = {
-                        sendWithEcho(input)
-                        input = ""
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = FinderGreen,
-                        contentColor = NxOnAccent,
-                    ),
-                ) { Text("Send") }
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(NxSurfaceHi)
+                        .border(1.dp, NxBorder, RoundedCornerShape(26.dp))
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = NxInk,
+                            fontSize = 14.5.sp,
+                            fontFamily = ManropeFamily,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        cursorBrush = SolidColor(FinderGreen),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = {
+                            sendWithEcho(input)
+                            input = ""
+                        }),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            if (input.isEmpty()) {
+                                Text("Type here…", color = FinderMuted, fontSize = 14.5.sp, fontFamily = ManropeFamily)
+                            }
+                            inner()
+                        },
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(if (input.isBlank()) NxSurfaceHi else FinderGreen)
+                        .pressScale()
+                        .clickable(enabled = input.isNotBlank()) {
+                            sendWithEcho(input)
+                            input = ""
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_send),
+                        contentDescription = "Send",
+                        tint = if (input.isBlank()) FinderMuted else NxOnAccent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                TextButton(onClick = { sendWithEcho("") }) { Text("Enter") }
-                TextButton(onClick = { sendWithEcho("0") }) { Text("0 · Back") }
+                TextButton(onClick = { sendWithEcho("") }) { Text("Enter", fontSize = 12.5.sp) }
+                TextButton(onClick = { sendWithEcho("0") }) { Text("0 · Back", fontSize = 12.5.sp) }
             }
         } else {
             Row(
