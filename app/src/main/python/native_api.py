@@ -954,8 +954,8 @@ def provider_ranges(key):
         return _err(exc)
 
 
-def scan_start_providers(keys_json, protocols_json, threads, _skip=0, _spec=None,
-                         selections_json=""):
+def scan_start_providers(keys_json, protocols_json, threads, selections_json="",
+                         _skip=0, _spec=None):
     """Scan provider CIDR ranges: built-in provider keys, or 'ext:<slug>'
     for providers synced into the external DB. selections_json optionally
     maps a built-in key to the exact CIDRs to scan for it (the console's

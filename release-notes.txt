@@ -1,0 +1,4 @@
+What's new in build 25
+• Provider CIDR ranges: scanning a custom-picked set of ranges works again — before, it stopped with an error.
+• This updater now shows what each update changes, right here before you install.
+• The update card no longer carries the GitHub line.

@@ -1275,7 +1275,10 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                FxCaption("From GitHub Releases — installs over this app, data and settings stay. The app also checks once a day on its own.")
+                FxCaption("Installs over this app — data and settings stay. The app also checks once a day on its own.")
+                pendingUpdate?.notes?.takeIf { it.isNotBlank() }?.let { n ->
+                    Text(n, color = NxInk, fontSize = 13.sp)
+                }
             }
         }
 

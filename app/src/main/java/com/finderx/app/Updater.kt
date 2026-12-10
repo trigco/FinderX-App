@@ -30,6 +30,11 @@ object Updater {
         "https://github.com/trigco/FinderX-App/releases/latest/download/latest.json"
     private const val DL_BASE =
         "https://github.com/trigco/FinderX-App/releases/latest/download/"
+    // Human release notes live in the repo as a plain file, so every
+    // build can say what it changes without touching the workflow -
+    // latest.json's own notes field is a fixed generic string.
+    private const val NOTES_URL =
+        "https://raw.githubusercontent.com/trigco/FinderX-App/main/release-notes.txt"
 
     fun currentCode(ctx: Context): Int = try {
         val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
@@ -51,12 +56,22 @@ object Updater {
         val j = JSONObject(text)
         val code = j.optInt("versionCode")
         if (code > currentCode(ctx)) {
+            var notes = j.optString("notes")
+            try {
+                val nc = URL(NOTES_URL).openConnection() as HttpURLConnection
+                nc.connectTimeout = 8000
+                nc.readTimeout = 8000
+                val fetched = nc.inputStream.bufferedReader().use { it.readText() }.trim()
+                if (fetched.isNotBlank()) notes = fetched
+            } catch (e: Exception) {
+                // keep latest.json's notes when the file cannot be read
+            }
             Info(
                 code = code,
                 name = j.optString("versionName"),
                 arm64 = j.optString("arm64"),
                 arm32 = j.optString("arm32"),
-                notes = j.optString("notes"),
+                notes = notes,
             )
         } else {
             null
