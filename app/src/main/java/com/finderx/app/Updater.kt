@@ -164,51 +164,46 @@ object Updater {
             .edit().putString("installer_mode", mode).apply()
     }
 
-    /** Installs the downloaded APK with the chosen installer. Returns
-     *  false when the user first has to allow "install unknown apps"
-     *  for FinderX (settings opened). */
-    fun install(ctx: Context, file: File, buildLabel: String = ""): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !ctx.packageManager.canRequestPackageInstalls()
-        ) {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:" + ctx.packageName),
-            )
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ctx.startActivity(intent)
-            return false
-        }
-        if (installerMode(ctx) == "system") return installLegacy(ctx, file)
-        return try {
-            installSession(ctx, file, buildLabel)
-        } catch (e: Exception) {
-            // Custom mode stays in our world: if the session cannot
-            // even start, record the reason for the Settings card
-            // instead of silently throwing the user into the system
-            // "Open with" chooser like the legacy path does.
-            try {
-                ctx.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(
-                        "install_result",
-                        "FAIL|Custom installer could not start: " +
-                            (e.message ?: e.javaClass.simpleName),
-                    )
-                    .putLong("install_result_ts", System.currentTimeMillis())
-                    .apply()
-            } catch (ignored: Exception) {
+    /** Installs the downloaded APK with the chosen installer. Custom
+     *  mode opens FinderX's own InstallActivity - our installer screen,
+     *  like the big file managers have - which runs the session from
+     *  there. System mode hands the APK to the phone's installer
+     *  (returns false when "install unknown apps" must be allowed
+     *  first; settings are opened in that case). */
+    fun install(ctx: Context, file: File, buildLabel: String = "", notes: String = ""): Boolean {
+        if (installerMode(ctx) == "system") {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !ctx.packageManager.canRequestPackageInstalls()
+            ) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + ctx.packageName),
+                )
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(intent)
+                return false
             }
-            true
+            return installLegacy(ctx, file)
         }
+        val intent = Intent(ctx, InstallActivity::class.java).apply {
+            putExtra("apk_path", file.absolutePath)
+            putExtra("build_label", buildLabel)
+            putExtra("notes", notes)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        ctx.startActivity(intent)
+        return true
     }
 
-    private fun installSession(ctx: Context, file: File, buildLabel: String): Boolean {
+    /** Commits a PackageInstaller session for [file] (any package).
+     *  Called by InstallActivity; the outcome arrives at
+     *  InstallReceiver. Throws when the session cannot even start. */
+    fun commitInstall(ctx: Context, file: File, packageName: String, buildLabel: String): Boolean {
         val installer = ctx.packageManager.packageInstaller
         val params = android.content.pm.PackageInstaller.SessionParams(
             android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL,
         )
-        params.setAppPackageName(ctx.packageName)
+        params.setAppPackageName(packageName)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // Self-update: lets Android skip the extra confirmation on
             // versions that allow it; older versions still confirm.

@@ -3,6 +3,10 @@ package com.finderx.app
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.Bitmap
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -467,7 +471,7 @@ private fun FinderApp() {
                                 updatePct = 0
                                 val file = Updater.download(context, pendingInfo) { pct -> updatePct = pct }
                                 updatePct = -1
-                                if (Updater.install(context, file, pendingInfo.name)) {
+                                if (Updater.install(context, file, pendingInfo.name, pendingInfo.notes)) {
                                     updateDismissed = true
                                 }
                             } catch (e: Exception) {
@@ -1253,7 +1257,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                                     downloadPct = 0
                                     val file = Updater.download(context, info) { pct -> downloadPct = pct }
                                     downloadPct = -1
-                                    if (!Updater.install(context, file, info.name)) {
+                                    if (!Updater.install(context, file, info.name, info.notes)) {
                                         updateState = "Allow “install unknown apps” for FinderX, then tap Update again"
                                     }
                                 } catch (e: Exception) {
@@ -1707,6 +1711,247 @@ private fun copyDirOut(context: Context, srcDir: File, dest: DocumentFile) {
             val out = dest.createFile("application/octet-stream", child.name) ?: continue
             context.contentResolver.openOutputStream(out.uri)?.use { output ->
                 child.inputStream().use { it.copyTo(output) }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------
+// InstallActivity: FinderX's own installer screen, the way MT
+// Manager and friends do it. It is registered for APK files, so
+// FinderX appears in "Open with" for .apk files, and the updater's
+// Custom mode opens THIS screen instead of throwing the user at the
+// system. Android's own confirmation may still appear on older
+// versions - but it now sits inside our flow, and the result (or the
+// exact failure reason) is shown here, in our UI.
+// ------------------------------------------------------------------
+class InstallActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        loadAccent(this)
+        setContent {
+            MaterialTheme(colorScheme = finderColors(), typography = finderTypography()) {
+                InstallScreen(intent) { finish() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstallScreen(source: Intent, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var file by remember { mutableStateOf<File?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var pkgName by remember { mutableStateOf("") }
+    var appLabel by remember { mutableStateOf("") }
+    var newVersion by remember { mutableStateOf("") }
+    var oldVersion by remember { mutableStateOf<String?>(null) }
+    var iconBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var phase by remember { mutableStateOf("info") }
+    var failReason by remember { mutableStateOf("") }
+    val notes = source.getStringExtra("notes") ?: ""
+    val buildLabel = source.getStringExtra("build_label") ?: ""
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            try {
+                val f: File = when {
+                    source.getStringExtra("apk_path") != null ->
+                        File(source.getStringExtra("apk_path")!!)
+                    source.data != null -> {
+                        val dst = File(ctx.cacheDir, "install-in.apk")
+                        ctx.contentResolver.openInputStream(source.data!!).use { input ->
+                            dst.outputStream().use { output -> input?.copyTo(output) }
+                        }
+                        dst
+                    }
+                    else -> throw IllegalStateException("No APK was provided")
+                }
+                @Suppress("DEPRECATION")
+                val pi = ctx.packageManager.getPackageArchiveInfo(f.absolutePath, 0)
+                    ?: throw IllegalStateException("That file is not a valid APK")
+                pi.applicationInfo.sourceDir = f.absolutePath
+                pi.applicationInfo.publicSourceDir = f.absolutePath
+                pkgName = pi.packageName
+                appLabel = ctx.packageManager.getApplicationLabel(pi.applicationInfo).toString()
+                newVersion = pi.versionName ?: ""
+                oldVersion = try {
+                    @Suppress("DEPRECATION")
+                    ctx.packageManager.getPackageInfo(pi.packageName, 0).versionName
+                } catch (e: Exception) {
+                    null
+                }
+                iconBmp = try {
+                    val d = ctx.packageManager.getApplicationIcon(pi.applicationInfo)
+                    if (d is BitmapDrawable) {
+                        d.bitmap
+                    } else {
+                        val b = Bitmap.createBitmap(
+                            maxOf(1, d.intrinsicWidth), maxOf(1, d.intrinsicHeight),
+                            Bitmap.Config.ARGB_8888,
+                        )
+                        val c = android.graphics.Canvas(b)
+                        d.setBounds(0, 0, c.width, c.height)
+                        d.draw(c)
+                        b
+                    }
+                } catch (e: Exception) {
+                    null
+                }
+                file = f
+            } catch (e: Exception) {
+                error = e.message ?: "Could not read that APK"
+            }
+        }
+    }
+
+    LaunchedEffect(phase) {
+        if (phase == "working") {
+            val startTs = System.currentTimeMillis()
+            var waited = 0L
+            while (waited < 180_000) {
+                delay(600)
+                waited += 600
+                val prefs = ctx.getSharedPreferences("finderx_ui", Context.MODE_PRIVATE)
+                val ts = prefs.getLong("install_result_ts", 0)
+                val res = prefs.getString("install_result", null)
+                if (ts >= startTs && res != null) {
+                    if (res.startsWith("OK|")) {
+                        phase = "done"
+                    } else {
+                        failReason = res.substringAfter("|")
+                        phase = "failed"
+                    }
+                    break
+                }
+            }
+            if (phase == "working") {
+                failReason = "No answer from the installer yet - the result is also in the notification shade."
+                phase = "failed"
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(NxBg)) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            FxCaption("FINDERX INSTALLER")
+            if (error != null) {
+                FxH2("Cannot install")
+                Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+                Spacer(Modifier.weight(1f))
+                Button(
+                    onClick = onDone,
+                    colors = ButtonDefaults.buttonColors(containerColor = FinderGreen, contentColor = NxOnAccent),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) { Text("Close", fontWeight = FontWeight.Bold) }
+            } else if (file == null) {
+                Spacer(Modifier.weight(1f))
+                WavyProgress(0.35f, Modifier.fillMaxWidth())
+                FxCaption("Reading the package…")
+                Spacer(Modifier.weight(1f))
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (iconBmp != null) {
+                        Image(
+                            iconBmp!!.asImageBitmap(),
+                            contentDescription = null,
+                            modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        FxH2(appLabel.ifBlank { pkgName })
+                        FxCaption(pkgName)
+                        Text(
+                            if (oldVersion != null) "v$oldVersion  →  v$newVersion" else "New install · v$newVersion",
+                            color = FinderGreen, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                        )
+                    }
+                }
+                if (notes.isNotBlank()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = NxSurface),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, NxBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(notes, Modifier.padding(14.dp), color = NxInk, fontSize = 13.sp)
+                    }
+                }
+                when (phase) {
+                    "working" -> {
+                        WavyProgress(0.6f, Modifier.fillMaxWidth())
+                        FxCaption("Installing… if Android shows its own confirmation, tap Install there - the result will come back here.")
+                    }
+                    "done" -> {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = FinderGreen, modifier = Modifier.size(20.dp))
+                            Text("Installed successfully.", color = FinderGreen, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
+                    }
+                    "failed" -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                            Text(failReason, color = MaterialTheme.colorScheme.error, fontSize = 13.5.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (phase == "done") {
+                    Button(
+                        onClick = onDone,
+                        colors = ButtonDefaults.buttonColors(containerColor = FinderGreen, contentColor = NxOnAccent),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                    ) { Text("Done", fontWeight = FontWeight.Bold) }
+                } else {
+                    val installInter = remember { MutableInteractionSource() }
+                    Button(
+                        onClick = {
+                            val f = file ?: return@Button
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                !ctx.packageManager.canRequestPackageInstalls()
+                            ) {
+                                val si = Intent(
+                                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + ctx.packageName),
+                                )
+                                si.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                ctx.startActivity(si)
+                                failReason = "Allow “install unknown apps” for FinderX, then come back and tap Install."
+                                phase = "failed"
+                            } else {
+                                phase = "working"
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            Updater.commitInstall(
+                                                ctx, f, pkgName,
+                                                buildLabel.ifBlank { newVersion },
+                                            )
+                                        }
+                                    } catch (e: Exception) {
+                                        failReason = e.message ?: "The installer could not start"
+                                        phase = "failed"
+                                    }
+                                }
+                            }
+                        },
+                        enabled = phase == "info" || phase == "failed",
+                        colors = ButtonDefaults.buttonColors(containerColor = FinderGreen, contentColor = NxOnAccent),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth().height(52.dp).pressScale(installInter),
+                    ) {
+                        Text(if (oldVersion != null) "Install update" else "Install", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+                    TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) {
+                        Text("Not now", color = FinderMuted)
+                    }
+                }
             }
         }
     }

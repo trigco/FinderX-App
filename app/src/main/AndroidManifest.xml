@@ -59,5 +59,17 @@
             <receiver
             android:name=".InstallReceiver"
             android:exported="false" />
+        <activity
+            android:name=".InstallActivity"
+            android:exported="true"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
