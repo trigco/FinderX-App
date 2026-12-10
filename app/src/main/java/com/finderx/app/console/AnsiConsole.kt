@@ -327,7 +327,10 @@ class AnsiConsole(private val maxRows: Int = 3000) {
                 Color(LEVELS[n / 36], LEVELS[(n / 6) % 6], LEVELS[n % 6])
             }
             else -> {
-                val v = 8 + (index - 232) * 10
+                // The engine's dim greys (232-245) are near-invisible on
+                // the app's tinted console card; lift the ramp floor so
+                // muted text stays muted but readable.
+                val v = 30 + (index - 232) * 9
                 Color(v, v, v)
             }
         }
