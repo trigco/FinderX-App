@@ -1,5 +1,4 @@
-What's new in FinderX 1.3.7
-• Update sheet: updates now arrive as a Material 3 bottom sheet - FinderX logo with a verified badge, version pill, and big Download / Later pills, with download progress inside the sheet and the app blurred behind it on Android 12+.
-• Update notification: tap Later and a notification stays as the reminder; tapping it opens the update sheet directly. Later snoozes for a day, and a failed download shows the error with a Retry pill.
-• Icon update list: every change gets a verify-ring icon tile matched to what it touches, under a PREMIUM-marked What's new card with bold item titles.
-• Settings updater upgraded: logo with verified badge, status pill (VERIFIED / UPDATE AVAILABLE / UP TO DATE), the same icon What's new list, and a state-aware Download pill.
+What's new in FinderX 1.3.8
+• Softer page motion: tabs now drift in on a gentle spring from the direction you tapped, with a fade and a whisper of scale - no more static cuts.
+• Animated nav: the bottom-nav icon pops with a soft spring bounce and its indicator pill stretches when you tap it.
+• Staggered cards: Tools and Settings cards rise in one after another instead of appearing all at once.

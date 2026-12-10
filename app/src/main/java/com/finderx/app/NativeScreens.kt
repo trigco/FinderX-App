@@ -67,6 +67,8 @@ import androidx.compose.ui.composed
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -217,6 +219,29 @@ internal fun Modifier.pressScale(interactionSource: MutableInteractionSource): M
     graphicsLayer { scaleX = scale; scaleY = scale }
 }
 
+/** Staggered entrance: the item fades and rises in on a soft spring,
+ *  delayed a breath after the one above it, so a page assembles
+ *  itself instead of appearing all at once. Each index animates only
+ *  the first time it is seen - scrolling back never replays it. */
+internal fun Modifier.staggerIn(index: Int, entered: MutableSet<Int>): Modifier = composed {
+    val already = remember(index) { index in entered }
+    val progress = remember(index) { Animatable(if (already) 1f else 0f) }
+    LaunchedEffect(index) {
+        if (!already) {
+            delay((index * 45).coerceAtMost(360).toLong())
+            progress.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 240f))
+            entered.add(index)
+        }
+    }
+    graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * 28.dp.toPx()
+        val sc = 0.97f + 0.03f * progress.value
+        scaleX = sc
+        scaleY = sc
+    }
+}
+
 val NxGreen: Color get() = AppThemeState.accent
 internal val NxInk: Color get() = AppThemeState.text
 internal val NxOnAccent: Color get() = AppThemeState.onAccent
@@ -286,6 +311,7 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
                 .getString("tools_layout", "list") == "grid"
         )
     }
+    val enteredTools = remember { mutableSetOf<Int>() }
     LazyColumn(
         Modifier
             .fillMaxSize()
@@ -293,7 +319,10 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.staggerIn(0, enteredTools),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text("Tools", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Text(
@@ -336,15 +365,16 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
             Spacer(Modifier.height(4.dp))
         }
         if (gridLayout) {
-            items(ALL_TOOLS.chunked(2)) { rowTools ->
+            itemsIndexed(ALL_TOOLS.chunked(2)) { rowIdx, rowTools ->
                 Row(Modifier.animateItem(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    rowTools.forEach { tool ->
+                    rowTools.forEachIndexed { colIdx, tool ->
                         val interaction = remember { MutableInteractionSource() }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = NxSurface),
                             shape = RoundedCornerShape(24.dp),
                             modifier = Modifier
                                 .weight(1f)
+                                .staggerIn(1 + rowIdx * 2 + colIdx, enteredTools)
                                 .height(172.dp)
                                 .pressScale(interaction)
                                 .clickable(interactionSource = interaction, indication = null) {
@@ -366,12 +396,13 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
                 }
             }
         } else {
-        items(ALL_TOOLS) { tool ->
+        itemsIndexed(ALL_TOOLS) { idx, tool ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = NxSurface),
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .animateItem()
+                    .staggerIn(1 + idx, enteredTools)
                     .fillMaxWidth()
                     .clickable {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

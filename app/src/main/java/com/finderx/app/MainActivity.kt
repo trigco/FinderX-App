@@ -27,6 +27,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -34,6 +36,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.HorizontalDivider
@@ -296,6 +300,24 @@ private fun FinderNavItem(
         animationSpec = tween(220),
         label = "navIndicator",
     )
+    // The icon answers the tap: a soft spring pop with a gentle
+    // overshoot, settling a touch larger while selected, while the
+    // indicator pill stretches out behind it.
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.14f else 1f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = 380f),
+        label = "navIconScale",
+    )
+    val indicatorWidth by animateDpAsState(
+        targetValue = if (selected) 58.dp else 44.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 320f),
+        label = "navIndicatorWidth",
+    )
+    val tint by animateColorAsState(
+        targetValue = if (selected) FinderGreen else FinderMuted,
+        animationSpec = tween(200),
+        label = "navTint",
+    )
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -307,7 +329,7 @@ private fun FinderNavItem(
     ) {
         Box(
             Modifier
-                .width(54.dp)
+                .width(indicatorWidth)
                 .height(30.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(FinderGreen.copy(alpha = 0.16f * indicatorAlpha))
@@ -321,14 +343,20 @@ private fun FinderNavItem(
             Icon(
                 painterResource(iconRes),
                 contentDescription = label,
-                tint = if (selected) FinderGreen else FinderMuted,
-                modifier = Modifier.size(21.dp),
+                tint = tint,
+                modifier = Modifier
+                    .size(21.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                        translationY = (1f - iconScale) * 6f
+                    },
             )
         }
         Spacer(Modifier.height(3.dp))
         Text(
             label,
-            color = if (selected) FinderGreen else FinderMuted,
+            color = tint,
             fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
@@ -584,6 +612,7 @@ private fun updateItemIcon(text: String): Int {
         "settings" in t -> R.drawable.ic_nav_settings
         "sheet" in t || "icon" in t || "design" in t || "theme" in t ||
             "palette" in t || "color" in t || "nav" in t -> R.drawable.ic_tool_palette
+        "motion" in t || "animat" in t -> R.drawable.ic_bolt
         "dns" in t -> R.drawable.ic_tool_dns
         "scan" in t -> R.drawable.ic_tool_scan
         "speed" in t || "fast" in t || "performance" in t -> R.drawable.ic_bolt
@@ -1149,17 +1178,30 @@ private fun FinderApp() {
             AnimatedContent(
                 targetState = tab,
                 transitionSpec = {
-                    // Each tab arrives its own way - Home settles in with
-                    // a soft scale, Tools rises, Console simply fades
-                    // (terminal content should not slide), Settings slides.
-                    when (targetState) {
-                        Tab.Home -> (fadeIn(tween(320)) + scaleIn(initialScale = 0.965f, animationSpec = tween(320))) togetherWith
-                            fadeOut(tween(180))
-                        Tab.Tools -> (fadeIn(tween(260)) + slideInVertically(tween(300)) { h -> h / 9 }) togetherWith
-                            fadeOut(tween(160))
-                        Tab.Console -> fadeIn(tween(240)) togetherWith fadeOut(tween(160))
-                        Tab.Settings -> (fadeIn(tween(260)) + slideInHorizontally(tween(300)) { w -> w / 10 }) togetherWith
-                            (fadeOut(tween(160)) + slideOutHorizontally(tween(240)) { w -> -w / 14 })
+                    // Soft, responsive page motion: the new page drifts
+                    // in from the direction of travel on a gentle
+                    // spring, with a fade and a whisper of scale -
+                    // never a hard cut. Console only fades; terminal
+                    // text should not move.
+                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                    if (targetState == Tab.Console || initialState == Tab.Console) {
+                        fadeIn(tween(240)) togetherWith fadeOut(tween(160))
+                    } else {
+                        (fadeIn(tween(240)) +
+                            slideInHorizontally(
+                                spring(dampingRatio = 0.86f, stiffness = 240f)
+                            ) { w -> dir * w / 12 } +
+                            scaleIn(
+                                initialScale = 0.99f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.86f, stiffness = 240f
+                                ),
+                            )) togetherWith
+                            (fadeOut(tween(150)) +
+                                slideOutHorizontally(
+                                    spring(dampingRatio = 0.9f, stiffness = 300f)
+                                ) { w -> -dir * w / 16 }) using
+                            SizeTransform(clip = false)
                     }
                 },
                 label = "tabTransition",
@@ -1776,6 +1818,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
     val context = LocalContext.current
     val dataDir = remember { File(context.filesDir, "finderx/finderx_data") }
     var refreshKey by remember { mutableIntStateOf(0) }
+    val enteredCards = remember { mutableSetOf<Int>() }
     val exportFiles = remember(refreshKey) {
         if (dataDir.isDirectory) {
             dataDir.walkTopDown()
@@ -1835,7 +1878,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
             border = BorderStroke(1.dp, NxBorder),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().staggerIn(0, enteredCards),
         ) {
             val updateScope = rememberCoroutineScope()
             var checking by remember { mutableStateOf(false) }
@@ -2107,7 +2150,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
             border = BorderStroke(1.dp, NxBorder),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().staggerIn(1, enteredCards),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2153,7 +2196,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
             border = BorderStroke(1.dp, NxBorder),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().staggerIn(2, enteredCards),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2327,7 +2370,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
             border = BorderStroke(1.dp, NxBorder),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().staggerIn(3, enteredCards),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2355,7 +2398,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
             border = BorderStroke(1.dp, NxBorder),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().staggerIn(4, enteredCards),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2426,7 +2469,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
             colors = CardDefaults.cardColors(containerColor = FinderSurface),
             shape = RoundedCornerShape(24.dp),
             border = BorderStroke(1.dp, NxBorder),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().staggerIn(5, enteredCards),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
