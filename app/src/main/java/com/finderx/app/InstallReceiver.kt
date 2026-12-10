@@ -19,7 +19,7 @@ import android.os.Build
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
-        val code = intent.getIntExtra("build_code", 0)
+        val label = intent.getStringExtra("build_label") ?: ""
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
@@ -34,8 +34,8 @@ class InstallReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {
-                saveResult(context, true, "Build $code installed.")
-                notify(context, "FinderX updated", "Build $code installed successfully.")
+                saveResult(context, true, "FinderX $label installed.")
+                notify(context, "FinderX updated", "FinderX $label installed successfully.")
             }
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)

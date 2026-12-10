@@ -125,7 +125,7 @@ object Updater {
     /** Installs the downloaded APK with the chosen installer. Returns
      *  false when the user first has to allow "install unknown apps"
      *  for FinderX (settings opened). */
-    fun install(ctx: Context, file: File, buildCode: Int = 0): Boolean {
+    fun install(ctx: Context, file: File, buildLabel: String = ""): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !ctx.packageManager.canRequestPackageInstalls()
         ) {
@@ -139,13 +139,13 @@ object Updater {
         }
         if (installerMode(ctx) == "system") return installLegacy(ctx, file)
         return try {
-            installSession(ctx, file, buildCode)
+            installSession(ctx, file, buildLabel)
         } catch (e: Exception) {
             installLegacy(ctx, file)
         }
     }
 
-    private fun installSession(ctx: Context, file: File, buildCode: Int): Boolean {
+    private fun installSession(ctx: Context, file: File, buildLabel: String): Boolean {
         val installer = ctx.packageManager.packageInstaller
         val params = android.content.pm.PackageInstaller.SessionParams(
             android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL,
@@ -167,7 +167,7 @@ object Updater {
             }
             val intent = Intent(ctx, InstallReceiver::class.java).apply {
                 action = "com.finderx.app.INSTALL_STATUS"
-                putExtra("build_code", buildCode)
+                putExtra("build_label", buildLabel)
             }
             val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

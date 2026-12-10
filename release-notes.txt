@@ -1,3 +1,3 @@
-What's new in build 26
-• New custom installer: updates install inside FinderX with its own progress — and if an install fails, the reason shows here instead of a dead end. Settings → Installer lets you switch back to the phone's system installer anytime.
-• Provider CIDR subset scans and everything from builds 24–25 included.
+What's new in FinderX 1.0.0
+• FinderX now uses clean versions like 1.0.0 instead of build numbers — this is the first release under the new style. (The engine inside is still 6.0.44.)
+• Also new since 6.0.44: a custom installer with a Custom / System choice in Settings, update notes shown before you install, and the provider range-scan fix.

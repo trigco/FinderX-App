@@ -444,7 +444,7 @@ private fun FinderApp() {
     if (pendingInfo != null && !updateDismissed) {
         AlertDialog(
             onDismissRequest = { updateDismissed = true },
-            title = { FxCardTitle("Update available — build ${pendingInfo.code}") },
+            title = { FxCardTitle("Update available — FinderX ${pendingInfo.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -467,7 +467,7 @@ private fun FinderApp() {
                                 updatePct = 0
                                 val file = Updater.download(context, pendingInfo) { pct -> updatePct = pct }
                                 updatePct = -1
-                                if (Updater.install(context, file, pendingInfo.code)) {
+                                if (Updater.install(context, file, pendingInfo.name)) {
                                     updateDismissed = true
                                 }
                             } catch (e: Exception) {
@@ -1227,7 +1227,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                 }
                 if (downloadPct >= 0) {
                     WavyProgress(downloadPct / 100f, Modifier.fillMaxWidth())
-                    Text("Downloading build ${pendingUpdate?.code ?: ""}… $downloadPct%", color = FinderMuted, fontSize = 12.sp)
+                    Text("Downloading FinderX ${pendingUpdate?.name ?: ""}… $downloadPct%", color = FinderMuted, fontSize = 12.sp)
                 }
                 Button(
                     onClick = {
@@ -1238,10 +1238,10 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                                 try {
                                     val found = Updater.check(context)
                                     if (found == null) {
-                                        updateState = "You're on the latest build (${Updater.currentCode(context)})"
+                                        updateState = "You're on the latest version"
                                     } else {
                                         pendingUpdate = found
-                                        updateState = "Build ${found.code} available — ${found.name}"
+                                        updateState = "FinderX ${found.name} available"
                                     }
                                 } catch (e: Exception) {
                                     updateState = "Check failed — ${e.message ?: "network error"}"
@@ -1253,7 +1253,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                                     downloadPct = 0
                                     val file = Updater.download(context, info) { pct -> downloadPct = pct }
                                     downloadPct = -1
-                                    if (!Updater.install(context, file, info.code)) {
+                                    if (!Updater.install(context, file, info.name)) {
                                         updateState = "Allow “install unknown apps” for FinderX, then tap Update again"
                                     }
                                 } catch (e: Exception) {
@@ -1271,7 +1271,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
                     Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (pendingUpdate == null) "Check for updates" else "Update to build ${pendingUpdate!!.code}",
+                        if (pendingUpdate == null) "Check for updates" else "Update to FinderX ${pendingUpdate!!.name}",
                         fontWeight = FontWeight.Bold,
                     )
                 }
