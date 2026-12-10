@@ -87,15 +87,51 @@ object Updater {
         withContext(Dispatchers.IO) {
             val dir = File(ctx.filesDir, "finderx/updates").apply { mkdirs() }
             val out = File(dir, apkFileName(info))
+            // Reuse a completed download of this exact build: a failed
+            // or cancelled install must not cost another full download.
+            // The cached file counts only if it parses as an APK whose
+            // versionCode is the build we want.
+            if (out.exists() && out.length() > 0) {
+                val parsed = try {
+                    @Suppress("DEPRECATION")
+                    ctx.packageManager.getPackageArchiveInfo(out.absolutePath, 0)
+                } catch (e: Exception) {
+                    null
+                }
+                val pcode = parsed?.let {
+                    if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt()
+                    else {
+                        @Suppress("DEPRECATION")
+                        it.versionCode
+                    }
+                }
+                if (pcode == info.code) {
+                    onProgress(100)
+                    return@withContext out
+                }
+                out.delete()
+            }
+            // Resume an interrupted download instead of restarting it:
+            // bytes already on disk are kept in a .part file and the
+            // request continues with a Range header when the server
+            // honours it (GitHub's release storage does).
+            val part = File(dir, apkFileName(info) + ".part")
+            var have = if (part.exists()) part.length() else 0L
             val conn = URL(DL_BASE + apkFileName(info)).openConnection() as HttpURLConnection
             conn.connectTimeout = 20000
             conn.readTimeout = 60000
+            if (have > 0) conn.setRequestProperty("Range", "bytes=$have-")
             conn.connect()
-            val total = conn.contentLength
+            if (have > 0 && conn.responseCode != 206) {
+                // Server ignored the range: start over cleanly.
+                have = 0
+                part.delete()
+            }
+            val total = if (have > 0) have + conn.contentLength else conn.contentLength.toLong()
             conn.inputStream.use { input ->
-                out.outputStream().use { output ->
+                java.io.FileOutputStream(part, have > 0).use { output ->
                     val buf = ByteArray(64 * 1024)
-                    var read = 0L
+                    var read = have
                     var n: Int
                     while (input.read(buf).also { n = it } >= 0) {
                         output.write(buf, 0, n)
@@ -103,6 +139,12 @@ object Updater {
                         if (total > 0) onProgress((read * 100 / total).toInt())
                     }
                 }
+            }
+            if (out.exists()) out.delete()
+            part.renameTo(out)
+            // Keep the updates folder lean: only this build stays.
+            dir.listFiles()?.forEach { f ->
+                if (f != out && f != part) f.delete()
             }
             out
         }

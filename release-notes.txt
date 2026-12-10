@@ -1,3 +1,3 @@
-What's new in FinderX 1.0.1
-• Settings is tidier: the Installer choice now has its own card, separate from App update.
-• The App update card now shows the last install result — including the exact reason when an install does not go through.
+What's new in FinderX 1.0.2
+• No more re-downloading after a failed install: the downloaded update is kept and reused — the install can be retried instantly. Interrupted downloads also resume from where they stopped instead of starting over.
+• Settings is tidier: the Installer choice has its own card, and the App update card shows the last install result with its reason.
