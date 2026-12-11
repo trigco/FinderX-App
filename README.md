@@ -4,7 +4,7 @@ A network-recon toolkit for Android — scanner, DNS intelligence, CDN and
 provider discovery — with a fully native Material 3 interface and the
 original FinderX Python engine running underneath.
 
-**Current release: FinderX 1.4.5** (engine 6.0.48)
+**Current release: FinderX 1.4.6** (engine 6.0.48)
 **Download:** https://finderx.mominul.pro — always serves the latest build
 (arm64 and arm32 APKs). The app also updates itself in place.
 
@@ -105,6 +105,8 @@ Versioning is semantic and user-facing (`versionName`, e.g. `1.3.9`);
 
 ## Changelog
 
+- **1.4.6** — Provider CIDR: IPv4/IPv6/Both family chips, ranges in
+  separated IPv4/IPv6 sections; Restart scan button after stop/finish.
 - **1.4.5** — No-skip scanning (engine 6.0.54): dead-IP fast-fail
   removed, every host probed individually; speed from cached TLS
   contexts, phase timeouts and parallelism only.

@@ -985,6 +985,23 @@ private fun ScanNative() {
                             Text("Stop")
                         }
                     }
+                    if (!running && total > 0) {
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                val res = api("scan_restart", emptyArray())
+                                if (res.optBoolean("ok")) {
+                                    total = res.optInt("total")
+                                    done = 0; hitsCount = 0; errors = 0; hits = emptyList()
+                                    recent = emptyList(); redirects = 0; otherCount = 0
+                                    portalRedirects = 0; portalTarget = ""
+                                    running = true
+                                    com.finderx.app.python.FinderSession.startNativeScanWatch(ctx)
+                                } else {
+                                    error = res.optString("error", "could not restart")
+                                }
+                            }
+                        }) { Text("Restart scan") }
+                    }
                     if (hits.isNotEmpty()) {
                         ActionChip(R.drawable.ic_share, "Share hits") {
                             val text = hits.joinToString("\n") { h ->
@@ -1893,6 +1910,7 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
     var expandedKey by remember { mutableStateOf<String?>(null) }
     var rangesCache by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     var customSel by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
+    var family by remember { mutableStateOf("both") }
 
     LaunchedEffect(Unit) {
         val b = api("providers_builtin", emptyArray())
@@ -1973,10 +1991,26 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
                     }
                     Column(
                         Modifier
-                            .heightIn(max = 230.dp)
+                            .heightIn(max = 280.dp)
                             .verticalScroll(rememberScrollState()),
                     ) {
-                        ranges.forEach { cidr ->
+                        val v4Ranges = ranges.filter { ":" !in it }
+                        val v6Ranges = ranges.filter { ":" in it }
+                        val sections = when (family) {
+                            "ipv4" -> listOf("IPv4 ranges" to v4Ranges)
+                            "ipv6" -> listOf("IPv6 ranges" to v6Ranges)
+                            else -> listOf("IPv4 ranges" to v4Ranges, "IPv6 ranges" to v6Ranges)
+                        }
+                        sections.forEach { (title, sectionRanges) ->
+                            if (sectionRanges.isNotEmpty()) {
+                                Text(
+                                    "$title · ${sectionRanges.size}",
+                                    color = NxGreen, fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                )
+                            }
+                            sectionRanges.forEach { cidr ->
                             val on = sel?.contains(cidr) == true
                             Row(
                                 Modifier
@@ -2002,6 +2036,7 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
                                 )
                                 Text(cidr, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
                             }
+                            }
                         }
                     }
                 }
@@ -2021,6 +2056,24 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
                 Text("Pick providers, then scan their CIDR ranges. Tap Ranges on a provider to scan only some of its CIDRs - one, a few, or all. Ranges can be millions of IPs; huge sweeps stream in batches, so they no longer crash the app.",
                     color = NxMuted, fontSize = 12.sp)
                 ProtocolPicker(selected) { selected = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("ipv4" to "IPv4", "ipv6" to "IPv6", "both" to "Both").forEach { (value, label) ->
+                        val active = family == value
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) NxGreen else NxSurfaceHi)
+                                .border(1.dp, if (active) NxGreen else NxBorder, RoundedCornerShape(50))
+                                .clickable { family = value }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                label, fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
+                                color = if (active) NxOnAccent else NxMuted,
+                            )
+                        }
+                    }
+                }
                 Text("Threads — ${threads.toInt()}", color = NxMuted, fontSize = 12.sp)
                 Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..300f)
                 Button(

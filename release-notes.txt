@@ -1,6 +1,3 @@
-What's new in FinderX 1.4.5
-• Pill fixes: long error labels shortened (Reset, TLS timeout), pills capped so rows never break; TLS ok pill is green now.
-• Responses tab keeps 1000 rows instead of 80.
-• Dosu faster: root expansion runs in parallel; searching time shows m/h.
-• Google dork button: Google blocks in-app scraping, so the dork opens in your browser where Google answers normally.
-• HTTPS speed: cached TLS contexts + session resumption; every host still probed individually - nothing skipped.
+What's new in FinderX 1.4.6
+• Provider CIDR ranges separated: IPv4 / IPv6 / Both selector, ranges listed in their own IPv4 and IPv6 sections - no more mixing.
+• Restart scan: after Stop or finish, one tap restarts the same scan from the beginning.

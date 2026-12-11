@@ -31,8 +31,8 @@ android {
         applicationId = "com.finderx.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 55
-        versionName = "1.4.5"
+        versionCode = 56
+        versionName = "1.4.6"
 
     }
 

@@ -1062,6 +1062,35 @@ def scan_checkpoint():
         return _err(exc)
 
 
+
+def scan_restart():
+    """Restart the last scan from the beginning: same spec as the
+    checkpoint, zero skip. Stop must never strand the user."""
+    try:
+        with open(_checkpoint_file(), encoding="utf-8") as fh:
+            data = json.load(fh)
+        spec = data["spec"]
+        kind = spec.get("kind")
+        if kind == "targets":
+            return scan_start(json.dumps({
+                "targets": spec["text"], "protocols": spec["protocols"],
+                "threads": spec["threads"]}), _skip=0, _spec=spec)
+        if kind == "file":
+            return scan_start_file(spec["path"], json.dumps(spec["protocols"]),
+                                   spec["threads"], _skip=0, _spec=spec)
+        if kind == "files":
+            return scan_start_files(json.dumps(spec["paths"]),
+                                    json.dumps(spec["protocols"]),
+                                    spec["threads"], _skip=0, _spec=spec)
+        if kind == "providers":
+            return scan_start_providers(
+                json.dumps(spec["keys"]), json.dumps(spec["protocols"]),
+                spec["threads"], _skip=0, _spec=spec,
+                selections_json=json.dumps(spec.get("selections") or {}))
+        return _j({"ok": False, "error": "unknown checkpoint kind"})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
 def scan_pause():
     try:
         if _scan is not None and not _scan.finished:
