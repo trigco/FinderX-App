@@ -1,6 +1,6 @@
-What's new in FinderX 1.4.4
+What's new in FinderX 1.4.5
 • Pill fixes: long error labels shortened (Reset, TLS timeout), pills capped so rows never break; TLS ok pill is green now.
 • Responses tab keeps 1000 rows instead of 80.
 • Dosu faster: root expansion runs in parallel; searching time shows m/h.
 • Google dork button: Google blocks in-app scraping, so the dork opens in your browser where Google answers normally.
-• HTTPS speed: cached TLS contexts + session resumption; dead IP fast-fail so one dead address stops taxing every vhost.
+• HTTPS speed: cached TLS contexts + session resumption; every host still probed individually - nothing skipped.
