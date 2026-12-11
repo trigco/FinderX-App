@@ -54,6 +54,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -256,7 +257,8 @@ internal fun Modifier.staggerIn(index: Int, entered: MutableSet<Int>): Modifier 
 val NxGreen: Color get() = AppThemeState.accent
 internal val NxInk: Color get() = AppThemeState.text
 internal val NxOnAccent: Color get() = AppThemeState.onAccent
-internal val NxBg: Color get() = AppThemeState.palette.bg
+internal val NxBg: Color
+    get() = lerp(AppThemeState.palette.bg, AppThemeState.accent, 0.035f)
 internal val NxSurface: Color
     get() = lerp(AppThemeState.palette.surface, AppThemeState.accent, 0.05f)
 internal val NxSurfaceHi: Color
@@ -468,16 +470,22 @@ fun NativeToolScreen(
     onOpenTool: (ToolDef) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp),
+            color = NxSurface,
         ) {
-            TextButton(onClick = onBack) { Text("‹ Tools", color = NxGreen) }
-            ToolIcon(tool.icon, size = 40)
-            FxH2(tool.title)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(onClick = onBack) { Text("‹ Tools", color = NxGreen) }
+                ToolIcon(tool.icon, size = 40)
+                FxH2(tool.title)
+            }
         }
         val openScanner = { onOpenTool(ALL_TOOLS.first { it.id == "scan" }) }
         when (tool.id) {
@@ -742,6 +750,20 @@ internal fun rememberApi(): (suspend (String, Array<out Any>) -> JSONObject) {
 }
 
 // ------------------------------------------------------------------ scanner
+
+/** Compact counts: 999, 1k, 1.1k, 12k, 100k, 1M - never a fixed 1000. */
+internal fun formatCount(n: Int): String = when {
+    n < 1000 -> "$n"
+    n < 10000 -> {
+        val v = n / 1000.0
+        if (v % 1.0 == 0.0) "${v.toInt()}k" else String.format("%.1fk", v)
+    }
+    n < 1000000 -> "${n / 1000}k"
+    else -> {
+        val v = n / 1000000.0
+        if (v % 1.0 == 0.0) "${v.toInt()}M" else String.format("%.1fM", v)
+    }
+}
 
 internal val PROTOCOLS = listOf("http", "https", "ws", "wss", "udp", "ping", "dns", "doh", "dot")
 
@@ -1149,7 +1171,7 @@ private fun ScanNative() {
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                if (tab == "Hits") "Hits ($hitsCount)" else "Responses (${recent.size})",
+                                if (tab == "Hits") "Hits (${formatCount(hitsCount)})" else "Responses (${formatCount(recent.size)})",
                                 fontWeight = FontWeight.Bold, fontSize = 13.sp,
                                 color = if (active) Color.Black else NxMuted,
                             )

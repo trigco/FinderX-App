@@ -4,7 +4,7 @@ A network-recon toolkit for Android — scanner, DNS intelligence, CDN and
 provider discovery — with a fully native Material 3 interface and the
 original FinderX Python engine running underneath.
 
-**Current release: FinderX 1.5.2** (engine 6.0.48)
+**Current release: FinderX 1.6.0** (engine 6.0.48)
 **Download:** https://finderx.mominul.pro — always serves the latest build
 (arm64 and arm32 APKs). The app also updates itself in place.
 
@@ -105,6 +105,8 @@ Versioning is semantic and user-facing (`versionName`, e.g. `1.3.9`);
 
 ## Changelog
 
+- **1.6.0** — Material tonal background, tool top bar as a rounded
+  sheet like the nav, compact counts (1k, 1.1k, 100k, 1M).
 - **1.5.2** — Swipeable pager removed: tabs are plain state, so
   nothing can jump to Settings or freeze taps after Start scan.
 - **1.5.1** — Nav locked while a tool page is open; nav sheet
