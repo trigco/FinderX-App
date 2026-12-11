@@ -1050,8 +1050,27 @@ private fun FinderApp() {
     // In-app updater: quiet check at most once a day; a dialog offers the
     // download when a newer build exists on GitHub Releases.
     val appScope = rememberCoroutineScope()
-    var foundUpdate by remember { mutableStateOf<Updater.Info?>(null) }
-    var showUpdate by remember { mutableStateOf(false) }
+    // A known update shows its sheet instantly on Home at launch,
+    // from cache - no waiting for the network check to finish, and
+    // no snooze hiding it on the next open. Later hides it only
+    // for this session; until the update is installed, every cold
+    // start offers it again.
+    var foundUpdate by remember {
+        mutableStateOf(
+            prefs.getInt("cached_update_code", 0)
+                .takeIf { it > Updater.currentCode(context) }
+                ?.let { code ->
+                    Updater.Info(
+                        code = code,
+                        name = prefs.getString("cached_update_name", "") ?: "",
+                        arm64 = prefs.getString("cached_update_arm64", "") ?: "",
+                        arm32 = prefs.getString("cached_update_arm32", "") ?: "",
+                        notes = prefs.getString("cached_update_notes", "") ?: "",
+                    )
+                }
+        )
+    }
+    var showUpdate by remember { mutableStateOf(foundUpdate != null) }
     var updatePct by remember { mutableStateOf(-1) }
     var updateError by remember { mutableStateOf<String?>(null) }
     var handledUpdateRequests by remember { mutableIntStateOf(UpdatePrompt.requested) }
@@ -1064,14 +1083,14 @@ private fun FinderApp() {
             null // offline or no release yet - stay silent
         } ?: return
         foundUpdate = info
-        val snoozed = info.code == prefs.getInt("update_snoozed_code", 0) &&
-            System.currentTimeMillis() - prefs.getLong("update_snoozed_ts", 0) < 24 * 3600 * 1000
-        if (forced || !snoozed) {
-            showUpdate = true
-        } else {
-            // Snoozed earlier: the notification is the reminder.
-            Updater.notifyUpdate(context, info)
-        }
+        prefs.edit()
+            .putInt("cached_update_code", info.code)
+            .putString("cached_update_name", info.name)
+            .putString("cached_update_arm64", info.arm64)
+            .putString("cached_update_arm32", info.arm32)
+            .putString("cached_update_notes", info.notes)
+            .apply()
+        showUpdate = true
     }
 
     LaunchedEffect(Unit) {
@@ -1120,12 +1139,9 @@ private fun FinderApp() {
             onLater = {
                 showUpdate = false
                 if (updatePct < 0) {
-                    // Snooze the sheet for a day; the notification
-                    // stays as the reminder and reopens the sheet.
-                    prefs.edit()
-                        .putInt("update_snoozed_code", pendingInfo.code)
-                        .putLong("update_snoozed_ts", System.currentTimeMillis())
-                        .apply()
+                    // Session-only hide; the notification stays as
+                    // the reminder and the next cold start offers
+                    // the sheet on Home again.
                     Updater.notifyUpdate(context, pendingInfo)
                 }
                 // While downloading, Later only hides the sheet; the
@@ -1223,6 +1239,7 @@ private fun FinderApp() {
         ) {
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = toolRoute == null,
                 beyondViewportPageCount = 1,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->

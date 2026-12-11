@@ -1,2 +1,3 @@
-What's new in FinderX 1.3.12
-• Nav band fixed inside tools: every tool page now scrolls beneath the bottom navigation sheet like the main tabs - no flat black strip, and the last button always clears the nav.
+What's new in FinderX 1.3.13
+• Update sheet on Home: a known update now offers its sheet instantly when the app opens, every time until installed - Later only hides it for this session, no more waiting or manual checks.
+• Swipe lock in tools: tab swipe pauses inside a tool page, so dragging sliders and chip rows never switches tabs by accident. Swipe still works on the main tabs.
