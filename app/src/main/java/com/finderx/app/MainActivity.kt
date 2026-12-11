@@ -1151,28 +1151,9 @@ private fun FinderApp() {
     }
 
     val haptics = LocalHapticFeedback.current
-    // Swipeable tabs: the pager follows the finger between Home /
-    // Tools / Console / Settings and settles on a soft spring. Nav
-    // taps animate the pager; a settled swipe syncs the tab state.
-    // Mid-screen swipes change page; the system back gesture keeps
-    // the screen edges on gesture phones, and three-button phones
-    // have no edge gesture to conflict with at all.
-    val pagerState = rememberPagerState(initialPage = tab.ordinal) {
-        Tab.entries.size
-    }
-    LaunchedEffect(tab) {
-        if (toolRoute == null && pagerState.currentPage != tab.ordinal && !pagerState.isScrollInProgress) {
-            pagerState.animateScrollToPage(tab.ordinal)
-        }
-    }
-    LaunchedEffect(pagerState.settledPage) {
-        // While a tool page is open the pager is locked on Tools; a
-        // settled-page echo must never yank the user to another tab
-        // (Start scan landing on Settings).
-        if (toolRoute == null) {
-            tab = Tab.entries[pagerState.settledPage]
-        }
-    }
+    // Tabs are plain state - no pager. The swipeable pager could
+    // settle on Settings and freeze every tap after Start scan on
+    // real hardware; a direct switch can never jump on its own.
     Scaffold(
         modifier = Modifier.blur(blurRadius.dp),
         containerColor = NxBg,
@@ -1202,18 +1183,16 @@ private fun FinderApp() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                         FinderNavItem(
-                            selected = pagerState.currentPage == Tab.Home.ordinal,
+                            selected = tab == Tab.Home,
                             label = "Home",
                             iconRes = R.drawable.ic_nav_home,
                             modifier = Modifier.weight(1f),
                         ) {
-                            if (toolRoute == null) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                tab = Tab.Home
-                            }
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tab = Tab.Home
                         }
                         FinderNavItem(
-                            selected = pagerState.currentPage == Tab.Tools.ordinal,
+                            selected = tab == Tab.Tools,
                             label = "Tools",
                             iconRes = R.drawable.ic_nav_grid,
                             modifier = Modifier.weight(1f),
@@ -1222,26 +1201,22 @@ private fun FinderApp() {
                             tab = Tab.Tools
                         }
                         FinderNavItem(
-                            selected = pagerState.currentPage == Tab.Console.ordinal,
+                            selected = tab == Tab.Console,
                             label = "Console",
                             iconRes = R.drawable.ic_nav_console,
                             modifier = Modifier.weight(1f),
                         ) {
-                            if (toolRoute == null) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                tab = Tab.Console
-                            }
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tab = Tab.Console
                         }
                         FinderNavItem(
-                            selected = pagerState.currentPage == Tab.Settings.ordinal,
+                            selected = tab == Tab.Settings,
                             label = "Settings",
                             iconRes = R.drawable.ic_nav_settings,
                             modifier = Modifier.weight(1f),
                         ) {
-                            if (toolRoute == null) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                tab = Tab.Settings
-                            }
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tab = Tab.Settings
                         }
                     }
             }
@@ -1253,29 +1228,8 @@ private fun FinderApp() {
                 .statusBarsPadding()
                 .background(NxBg)
         ) {
-            HorizontalPager(
-                state = pagerState,
-                userScrollEnabled = toolRoute == null,
-                beyondViewportPageCount = 1,
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                // A whisper of depth while swiping: the leaving page
-                // eases back and dims, the arriving page settles in.
-                val pageOffset = kotlin.math.abs(
-                    (pagerState.currentPage - page) +
-                        pagerState.currentPageOffsetFraction
-                ).coerceIn(0f, 1f)
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = 1f - 0.22f * pageOffset
-                            val sc = 1f - 0.025f * pageOffset
-                            scaleX = sc
-                            scaleY = sc
-                        }
-                ) {
-                    when (Tab.entries[page]) {
+            Box(Modifier.fillMaxSize()) {
+                    when (tab) {
                         Tab.Home -> HomeScreen(
                             onOpenTools = { tab = Tab.Tools },
                             onOpenTool = { tool ->
@@ -1312,7 +1266,6 @@ private fun FinderApp() {
                             },
                         )
                     }
-                }
             }
         }
     }
