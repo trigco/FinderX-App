@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -648,12 +649,19 @@ internal fun BusyRow(busy: Boolean, label: String = "Working", onCancel: (() -> 
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            LinearProgressIndicator(
-                color = NxGreen,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp),
+            // Wavy indeterminate - the old segmented bar read as a
+            // watchdog timer, not as work in progress.
+            val infinite = rememberInfiniteTransition(label = "busyWave")
+            val wave by infinite.animateFloat(
+                initialValue = 0.08f,
+                targetValue = 0.92f,
+                animationSpec = infiniteRepeatable(
+                    tween(1400, easing = FastOutSlowInEasing),
+                    RepeatMode.Reverse,
+                ),
+                label = "busyWaveP",
             )
+            WavyProgress(wave, Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("$label… ${seconds}s", color = NxMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 if (onCancel != null) {

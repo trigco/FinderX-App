@@ -1564,9 +1564,14 @@ def cdn_check(host):
 
 
 def _aggregate(fn_map, arg):
-    """Run passive source functions in parallel; merge their host sets."""
+    """Run passive source functions in parallel; merge their host sets.
+
+    Returns (hosts, by_source, errors) - errors carries a short reason
+    per failed source so the UI can say why a source contributed
+    nothing instead of silently showing an empty result."""
     found = set()
     by_source = {}
+    errors = {}
     with ThreadPoolExecutor(max_workers=6) as pool:
         futures = {pool.submit(fn, arg): name for name, fn in fn_map.items()}
         for fut in futures:
@@ -1576,9 +1581,10 @@ def _aggregate(fn_map, arg):
                 hosts = {str(v).strip().lower() for v in values if v}
                 by_source[name] = len(hosts)
                 found |= hosts
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 by_source[name] = 0
-    return sorted(found), by_source
+                errors[name] = str(exc)[:90]
+    return sorted(found), by_source, errors
 
 
 def _src_certspotter(fx, domain):
@@ -1620,12 +1626,12 @@ def subdomains(domain):
             "certspotter": lambda arg: _src_certspotter(fx, arg),
             "anubis": lambda arg: _src_anubis(fx, arg),
         }
-        hosts, by_source = _aggregate(sources, d)
+        hosts, by_source, errors = _aggregate(sources, d)
         try:
             fx.add_history("Subdomain Finder", d, "%d found" % len(hosts))
         except Exception:  # noqa: BLE001
             pass
-        return _j({"ok": True, "domain": d, "hosts": hosts, "by_source": by_source})
+        return _j({"ok": True, "domain": d, "hosts": hosts, "by_source": by_source, "errors": errors})
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
@@ -1634,17 +1640,18 @@ def dosu(keyword):
     try:
         fx = _engine()
         kw = keyword.strip()
+        # Only sources that answer a bare keyword without an API key:
+        # wayback/commoncrawl need a domain, OTX/DNSniffer need auth.
         sources = {
             "crt.sh": fx._dosu_crtsh, "urlscan": fx._dosu_urlscan,
-            "wayback": fx._dosu_wayback, "commoncrawl": fx._dosu_commoncrawl,
-            "otx": fx._dosu_otx, "dnsniffer": fx._dosu_dnsniffer,
+            "bing": fx._dosu_bing, "duckduckgo": fx._dosu_duckduckgo,
         }
-        hosts, by_source = _aggregate(sources, kw)
+        hosts, by_source, errors = _aggregate(sources, kw)
         try:
             fx.add_history("Dosu Finder", kw, "%d found" % len(hosts))
         except Exception:  # noqa: BLE001
             pass
-        return _j({"ok": True, "keyword": kw, "hosts": hosts, "by_source": by_source})
+        return _j({"ok": True, "keyword": kw, "hosts": hosts, "by_source": by_source, "errors": errors})
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 

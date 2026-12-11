@@ -16,6 +16,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -1327,6 +1329,7 @@ internal fun SyncNative() {
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun HostListNative(title: String, hint: String, button: String, apiFn: String, resultKey: String) {
     val api = rememberApi()
     val ctx = LocalContext.current
@@ -1336,7 +1339,8 @@ internal fun HostListNative(title: String, hint: String, button: String, apiFn: 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var hosts by remember { mutableStateOf<List<String>>(emptyList()) }
-    var sources by remember { mutableStateOf<String?>(null) }
+    var sourceChips by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
+    var searched by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     LazyColumn(
@@ -1358,19 +1362,22 @@ internal fun HostListNative(title: String, hint: String, button: String, apiFn: 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            busy = true; error = null; hosts = emptyList(); sources = null
+                            busy = true; error = null; hosts = emptyList(); sourceChips = emptyList(); searched = false
                             job = scope.launch {
                                 val r = api(apiFn, arrayOf(query.trim()))
                                 busy = false
+                                searched = true
                                 if (r.optBoolean("ok")) {
                                     val arr = r.optJSONArray(resultKey)
                                     if (arr != null) hosts = (0 until arr.length()).map { arr.optString(it) }
                                     val bs = r.optJSONObject("by_source")
+                                    val errs = r.optJSONObject("errors")
                                     if (bs != null) {
-                                        sources = bs.keys().asSequence()
-                                            .map { k -> "$k: ${bs.optInt(k)}" }
-                                            .filter { !it.endsWith(": 0") }
-                                            .joinToString(" · ")
+                                        sourceChips = bs.keys().asSequence().map { k ->
+                                            val failed = errs?.has(k) == true
+                                            val label = if (failed) "$k · failed" else "$k · ${bs.optInt(k)}"
+                                            label to !failed
+                                        }.toList()
                                     }
                                 } else {
                                     error = r.optString("error", "search failed")
@@ -1399,11 +1406,40 @@ internal fun HostListNative(title: String, hint: String, button: String, apiFn: 
                     job?.cancel(); busy = false
                 })
                 ErrorCard(error)
-                sources?.let { Text(it, color = NxMuted, fontSize = 12.sp) }
+                if (sourceChips.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        sourceChips.forEach { (label, ok) ->
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (ok) AppThemeState.accentSoft else NxSurfaceHi)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    label,
+                                    color = if (ok) NxGreen else NxMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
-        if (hosts.isNotEmpty()) {
-            item { Text("${hosts.size} found — tap to copy", fontWeight = FontWeight.Bold) }
+        if (searched && !busy) {
+            item {
+                Text(
+                    if (hosts.isNotEmpty()) "${hosts.size} found — tap to copy"
+                    else "0 found — every source came back empty or failed (see chips above). Try again on a better connection.",
+                    fontWeight = FontWeight.Bold,
+                    color = if (hosts.isNotEmpty()) AppThemeState.text else NxMuted,
+                    fontSize = 14.sp,
+                )
+            }
         }
         items(hosts) { host ->
             FxCard {
