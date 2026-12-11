@@ -257,14 +257,25 @@ internal fun Modifier.staggerIn(index: Int, entered: MutableSet<Int>): Modifier 
 val NxGreen: Color get() = AppThemeState.accent
 internal val NxInk: Color get() = AppThemeState.text
 internal val NxOnAccent: Color get() = AppThemeState.onAccent
-internal val NxBg: Color
-    get() = lerp(Color(0xFF050607), AppThemeState.accent, 0.045f)
-internal val NxSurface: Color
-    get() = lerp(Color(0xFF0B0D0E), AppThemeState.accent, 0.10f)
-internal val NxSurfaceHi: Color
-    get() = lerp(Color(0xFF14181A), AppThemeState.accent, 0.16f)
-internal val NxBorder: Color
-    get() = lerp(Color(0xFF23282B), AppThemeState.accent, 0.22f)
+/** HCT tonal palette generated from the accent seed - the same
+ *  colour science Material You uses, so every tone is a true
+ *  Material tone of the seed, not a hand-mixed approximation. */
+internal fun hctTone(tone: Int): Color {
+    val seed = AppThemeState.accent
+    val argb = android.graphics.Color.argb(
+        255,
+        (seed.red * 255).toInt(),
+        (seed.green * 255).toInt(),
+        (seed.blue * 255).toInt(),
+    )
+    val palette = com.google.android.material.color.utilities.TonalPalette.fromInt(argb)
+    return Color(palette.tone(tone))
+}
+
+internal val NxBg: Color get() = hctTone(4)
+internal val NxSurface: Color get() = hctTone(10)
+internal val NxSurfaceHi: Color get() = hctTone(17)
+internal val NxBorder: Color get() = hctTone(24)
 val NxGreenSoft: Color get() = AppThemeState.accentSoft
 internal val NxAmber = Color(0xFFF5A623)
 internal val NxBlue = Color(0xFF58A6FF)

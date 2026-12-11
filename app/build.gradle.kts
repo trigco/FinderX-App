@@ -31,8 +31,8 @@ android {
         applicationId = "com.finderx.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 64
-        versionName = "1.6.1"
+        versionCode = 65
+        versionName = "1.6.2"
 
     }
 
@@ -101,4 +101,5 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("com.google.android.material:material:1.13.0")
 }
