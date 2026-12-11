@@ -1185,7 +1185,12 @@ private fun FinderApp() {
             // clear of the gesture pill on gesture phones and above
             // the buttons on three-button phones alike.
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { },
                 shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
                 color = FinderSurface,
             ) {
@@ -1202,8 +1207,10 @@ private fun FinderApp() {
                             iconRes = R.drawable.ic_nav_home,
                             modifier = Modifier.weight(1f),
                         ) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            tab = Tab.Home
+                            if (toolRoute == null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                tab = Tab.Home
+                            }
                         }
                         FinderNavItem(
                             selected = pagerState.currentPage == Tab.Tools.ordinal,
@@ -1220,8 +1227,10 @@ private fun FinderApp() {
                             iconRes = R.drawable.ic_nav_console,
                             modifier = Modifier.weight(1f),
                         ) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            tab = Tab.Console
+                            if (toolRoute == null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                tab = Tab.Console
+                            }
                         }
                         FinderNavItem(
                             selected = pagerState.currentPage == Tab.Settings.ordinal,
@@ -1229,8 +1238,10 @@ private fun FinderApp() {
                             iconRes = R.drawable.ic_nav_settings,
                             modifier = Modifier.weight(1f),
                         ) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            tab = Tab.Settings
+                            if (toolRoute == null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                tab = Tab.Settings
+                            }
                         }
                     }
             }

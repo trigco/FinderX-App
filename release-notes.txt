@@ -1,6 +1,7 @@
-What's new in FinderX 1.5.0
+What's new in FinderX 1.5.1
 • Material 3 Expressive colour: tonal surfaces that carry the accent, like Google apps.
 • Bigger expressive display type.
 • Fixed: Start scan could land on Settings.
 • Provider CIDR IPv4/IPv6 separated with family choice, Restart scan after Stop.
 • Responsive Material 3 tonal pills everywhere.
+• Fixed properly: Start scan no longer jumps to Settings - nav is locked inside tool pages.
