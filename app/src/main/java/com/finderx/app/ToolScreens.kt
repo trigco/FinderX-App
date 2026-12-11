@@ -16,6 +16,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -135,9 +136,10 @@ internal fun DnsTestNative() {
     }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -508,9 +510,10 @@ internal fun WhoisNative() {
     var raw by remember { mutableStateOf("") }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -605,9 +608,10 @@ internal fun ResponseNative() {
     var chainBusy by remember { mutableStateOf(false) }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -945,9 +949,10 @@ internal fun ProvidersNative() {
     LaunchedEffect(Unit) { reloadProviders() }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -1048,9 +1053,10 @@ internal fun ReverseNative() {
     var res by remember { mutableStateOf<JSONObject?>(null) }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -1121,9 +1127,10 @@ internal fun CdnNative() {
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -1247,9 +1254,10 @@ internal fun SyncNative() {
     var warnings by remember { mutableStateOf<List<String>>(emptyList()) }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -1332,9 +1340,10 @@ internal fun HostListNative(title: String, hint: String, button: String, apiFn: 
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
@@ -1470,9 +1479,10 @@ internal fun RulesNative() {
     }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
@@ -1626,9 +1636,10 @@ internal fun EngineSettingsNative() {
 
     val s = settings
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { ErrorCard(error) }

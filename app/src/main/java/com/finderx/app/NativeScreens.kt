@@ -458,12 +458,7 @@ fun NativeToolScreen(
     onOpenConsole: () -> Unit,
     onOpenTool: (ToolDef) -> Unit = {},
 ) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .padding(bottom = 84.dp)
-    ) {
+    Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -843,9 +838,10 @@ private fun ScanNative() {
     }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (!running && checkpoint?.optBoolean("available") == true) {
@@ -1214,7 +1210,7 @@ private fun DnsLookupNative() {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         FxCard {
@@ -1594,9 +1590,10 @@ private fun ImportNative(onStarted: () -> Unit) {
     }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -1787,9 +1784,10 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
     }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
@@ -1888,9 +1886,10 @@ private fun PortScanNative() {
     }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -2009,9 +2008,10 @@ private fun SavedNative(onResume: () -> Unit) {
     LaunchedEffect(Unit) { reload() }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { ErrorCard(error) }
@@ -2088,9 +2088,10 @@ private fun HistoryNative() {
     }
 
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (loaded && entries.isEmpty()) {
