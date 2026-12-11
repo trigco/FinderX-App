@@ -1074,7 +1074,10 @@ private fun ScanNative() {
                         Text("Paused — progress is saved; Resume continues where it stopped.", color = NxAmber, fontSize = 12.sp)
                     }
                     if (recent.isNotEmpty() || redirects > 0 || otherCount > 0) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             listOf(
                                 Triple("Hits $hitsCount", NxGreen, 0.16f),
                                 Triple("Redirects $redirects", NxAmber, 0.16f),
@@ -1088,7 +1091,7 @@ private fun ScanNative() {
                                         .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(50))
                                         .padding(horizontal = 10.dp, vertical = 4.dp),
                                 ) {
-                                    Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tint)
+                                    Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1)
                                 }
                             }
                         }

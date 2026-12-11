@@ -1,3 +1,4 @@
-What's new in FinderX 1.4.6
+What's new in FinderX 1.4.7
 • Provider CIDR ranges separated: IPv4 / IPv6 / Both selector, ranges listed in their own IPv4 and IPv6 sections - no more mixing.
 • Restart scan: after Stop or finish, one tap restarts the same scan from the beginning.
+• Stat pills wrap to the next line instead of breaking.
