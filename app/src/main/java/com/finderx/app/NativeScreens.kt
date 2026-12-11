@@ -805,6 +805,7 @@ private fun ScanNative() {
     var recent by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var resultTab by remember { mutableStateOf("Hits") }
     var selectedHit by remember { mutableStateOf<JSONObject?>(null) }
+    var selectedResponse by remember { mutableStateOf<JSONObject?>(null) }
     var redirectSummary by remember { mutableStateOf("") }
     var portalRedirects by remember { mutableIntStateOf(0) }
     var portalTarget by remember { mutableStateOf("") }
@@ -1133,7 +1134,9 @@ private fun ScanNative() {
                     colors = CardDefaults.cardColors(containerColor = NxSurface),
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, NxBorder),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedResponse = row },
                 ) {
                     Row(
                         Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1225,6 +1228,91 @@ private fun ScanNative() {
     }
     selectedHit?.let { h ->
         HitDetailSheet(h, onDismiss = { selectedHit = null })
+    }
+    selectedResponse?.let { row ->
+        ResponseDetailSheet(row, onDismiss = { selectedResponse = null })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ResponseDetailSheet(row: JSONObject, onDismiss: () -> Unit) {
+    val api = rememberApi()
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var detail by remember { mutableStateOf<JSONObject?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    val host = row.optString("host")
+    val scheme = row.optString("scheme").ifBlank { "https" }
+    LaunchedEffect(host, scheme) {
+        val res = api("response_check", arrayOf(host, scheme, row.optInt("port")))
+        loading = false
+        if (res.optBoolean("ok")) detail = res
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = NxSurface,
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(host, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, fontFamily = FontFamily.Monospace)
+                    Text("$scheme://${host}:${row.optString("port")}", color = NxMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                }
+                StatusPill(shortOutcome(row.optString("code")), row.optString("kind"))
+            }
+            if (loading) {
+                BusyRow("Loading full detail…")
+            }
+            val d = detail
+            if (d != null) {
+                val fields = listOf(
+                    "Response" to d.optString("code"),
+                    "IP" to d.optString("ip"),
+                    "Provider" to d.optString("provider"),
+                    "CDN" to d.optString("cdn"),
+                    "Server" to d.optString("server"),
+                    "Redirect →" to d.optString("location"),
+                    "Elapsed" to (d.opt("elapsed_ms")?.takeIf { it != JSONObject.NULL }?.let { "$it ms" } ?: ""),
+                    "TLS" to d.optString("tls_version"),
+                    "ASN" to listOf(d.optString("asn"), d.optString("asn_holder")).filter { it.isNotBlank() }.joinToString(" · "),
+                ).filter { it.second.isNotBlank() }
+                fields.forEach { (label, value) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(NxSurfaceHi)
+                            .clickable {
+                                clipboard.setText(AnnotatedString(value))
+                                toastCopied(ctx)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(label, color = NxMuted, fontSize = 12.sp, modifier = Modifier.width(110.dp))
+                        Text(value, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                        Text("Copy", color = NxGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+            ) { Text("Close") }
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 
