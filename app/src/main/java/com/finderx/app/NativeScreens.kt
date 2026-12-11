@@ -1272,7 +1272,7 @@ private fun ResponseDetailSheet(row: JSONObject, onDismiss: () -> Unit) {
                 StatusPill(shortOutcome(row.optString("code")), row.optString("kind"))
             }
             if (loading) {
-                BusyRow("Loading full detail…")
+                BusyRow(true, "Loading full detail…")
             }
             val d = detail
             if (d != null) {
