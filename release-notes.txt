@@ -1,4 +1,6 @@
-What's new in FinderX 1.4.0
-• Dosu deep expansion: keyword results now expand their top root domains through subdomain sources - robi went from 72 to 900+ hosts in testing, with RapidDNS added and crt.sh fallback.
-• Redirect chain follower: Response Analyzer now walks the whole chain hop by hop - status, IP, provider per hop - and marks ISP filter PORTAL hops in red.
-• Domains on this IP: reverse-IP lookup (HackerTarget + urlscan) lists the hundreds of domains sharing one address, with the shared-hosting caveat built in.
+What's new in FinderX 1.4.1
+• Portal 302 is not a hit: redirects landing on an ISP filter portal no longer count as found, even when the portal shares the target's domain. Scanner shows a red PORTAL INTERCEPTION banner with the count.
+• Hit detail dashboard: tap any hit for a full detail sheet - response, IP, provider, CDN, server, TLS, redirect - every row tap-to-copy.
+• Modern outcome pills: short labels with status dots - TLS ok, no HTTP instead of the long raw code.
+• Dosu deeper: top 10 roots expanded, Bing dork queries added.
+• Faster scans, nothing dropped: phase timeouts (connect 2s, TLS 3s, read full) so dead hosts fail fast; threads default 100, up to 300; elapsed time now shows m/h.

@@ -816,6 +816,22 @@ internal fun ResponseNative() {
                             )
                         }
                     }
+                    val locLower = res.optString("location").lowercase()
+                    val portalHints = listOf("filter.ncnd", "ncnd.", "captive", "portal", "wdp.", "hotspot", "splash", "blocked", "filter.")
+                    if (portalHints.any { it in locLower }) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(NxRed.copy(alpha = 0.14f))
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                "PORTAL INTERCEPTION — this 302 is the ISP filter portal answering, not the target. Retest with HTTPS.",
+                                color = NxRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
                     Kv("IP", res.optString("ip"), copyable = true)
                     Kv("Server", res.optString("server").ifBlank { "Not Disclosed" })
                     if (res.optString("location").isNotBlank()) Kv("Redirect →", res.optString("location"), copyable = true)

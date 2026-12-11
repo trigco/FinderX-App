@@ -47,6 +47,9 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -81,6 +84,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -592,13 +596,22 @@ fun CodeChip(code: String) {
         code.contains("DNS") || code.contains("PTR") -> Color(0xFF12283D) to NxBlue
         else -> NxSurfaceHi to Color(0xFFE6E6E6)
     }
-    Box(
+    Row(
         Modifier
             .clip(RoundedCornerShape(50))
             .background(bg)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .border(1.dp, fg.copy(alpha = 0.35f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(code, color = fg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Box(
+            Modifier
+                .size(7.dp)
+                .clip(RoundedCornerShape(50))
+                .background(fg)
+        )
+        Text(code, color = fg, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
     }
 }
 
@@ -777,7 +790,7 @@ private fun ScanNative() {
         )
     }
     var selected by remember { mutableStateOf(emptySet<String>()) }
-    var threads by remember { mutableStateOf(50f) }
+    var threads by remember { mutableStateOf(100f) }
     var running by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(0) }
@@ -791,7 +804,10 @@ private fun ScanNative() {
     var otherCount by remember { mutableStateOf(0) }
     var recent by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var resultTab by remember { mutableStateOf("Hits") }
+    var selectedHit by remember { mutableStateOf<JSONObject?>(null) }
     var redirectSummary by remember { mutableStateOf("") }
+    var portalRedirects by remember { mutableIntStateOf(0) }
+    var portalTarget by remember { mutableStateOf("") }
     var checkpoint by remember { mutableStateOf<JSONObject?>(null) }
     var etaSec by remember { mutableStateOf(-1) }
     var ratePerSec by remember { mutableStateOf(-1.0) }
@@ -818,6 +834,8 @@ private fun ScanNative() {
                 recent = (0 until recentArr.length()).map { recentArr.getJSONObject(it) }
             }
             val rt = p.optJSONObject("redirect_targets")
+            portalRedirects = p.optInt("portal_redirects")
+            portalTarget = p.optString("portal_target")
             redirectSummary = if (rt != null && rt.length() > 0) {
                 val key = rt.keys().next()
                 "$key (${rt.optInt(key)}×)"
@@ -922,7 +940,7 @@ private fun ScanNative() {
                 Text("Protocols — ${selected.size} selected", color = NxMuted, fontSize = 12.sp)
                 FlowChips(PROTOCOLS, selected, multi = true) { picked -> selected = picked }
                 Text("Threads — ${threads.toInt()}", color = NxMuted, fontSize = 12.sp)
-                Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..200f)
+                Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..300f)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1019,7 +1037,7 @@ private fun ScanNative() {
                     )
                     WavyProgress(progress = animatedProgress, modifier = Modifier.fillMaxWidth())
                     Text(
-                        "$done / $total checks · $hitsCount hits · $errors errors · ${elapsed}s" +
+                        "$done / $total checks · $hitsCount hits · $errors errors · ${formatEta(elapsed.toInt())}" +
                             (if (ratePerSec > 0) " · $ratePerSec/s" else "") +
                             if (etaSec > 0) " · ~${formatEta(etaSec)} left" else "",
                         color = NxMuted, fontSize = 12.sp,
@@ -1052,7 +1070,23 @@ private fun ScanNative() {
                                 }
                             }
                         }
-                        if (redirectSummary.isNotBlank()) {
+                        if (portalRedirects > 0) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(NxRed.copy(alpha = 0.14f))
+                                    .border(1.dp, NxRed.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    "PORTAL INTERCEPTION — $portalRedirects redirects land on $portalTarget. " +
+                                        "IP and domain HTTP alike are being answered by the ISP portal, not the targets. " +
+                                        "Trust HTTPS results only on this network.",
+                                    color = NxRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        } else if (redirectSummary.isNotBlank()) {
                             Text(
                                 "Most redirects → $redirectSummary. A wall of identical redirect targets usually means the ISP is intercepting.",
                                 color = NxMuted, fontSize = 11.sp,
@@ -1153,16 +1187,7 @@ private fun ScanNative() {
                 border = BorderStroke(1.dp, NxBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        clipboard.setText(
-                            AnnotatedString(
-                                "%s://%s:%s".format(
-                                    h.optString("scheme"), h.optString("host"), h.optString("port"),
-                                )
-                            )
-                        )
-                        toastCopied(ctx)
-                    },
+                    .clickable { selectedHit = h },
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1177,7 +1202,7 @@ private fun ScanNative() {
                         if (hcode == "200") {
                             VerifiedBadge()
                         } else {
-                            CodeChip(hcode)
+                            CodeChip(shortOutcome(hcode))
                         }
                     }
                     val bits = listOf(
@@ -1196,6 +1221,99 @@ private fun ScanNative() {
                 }
             }
         }
+        }
+    }
+    selectedHit?.let { h ->
+        HitDetailSheet(h, onDismiss = { selectedHit = null })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HitDetailSheet(h: JSONObject, onDismiss: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val code = h.optString("code").ifBlank { h.optString("state") }
+    val url = "%s://%s:%s".format(h.optString("scheme"), h.optString("host"), h.optString("port"))
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = NxSurface,
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(h.optString("host"), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, fontFamily = FontFamily.Monospace)
+                    Text(url, color = NxMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                }
+                if (code == "200") VerifiedBadge() else CodeChip(shortOutcome(code))
+            }
+            val fields = listOf(
+                "Response" to code,
+                "Scheme" to h.optString("scheme").uppercase(),
+                "Port" to h.optString("port"),
+                "IP" to h.optString("ip"),
+                "Provider" to h.optString("provider").ifBlank { h.optString("ip_provider") },
+                "CDN" to h.optString("cdn"),
+                "Server" to h.optString("server"),
+                "Redirect →" to h.optString("location"),
+                "Elapsed" to (h.opt("elapsed_ms")?.takeIf { it != JSONObject.NULL }?.let { "$it ms" } ?: ""),
+                "TLS state" to h.optString("tls_state"),
+                "TLS version" to h.optString("tls_version"),
+                "TLS cipher" to h.optString("tls_cipher"),
+                "Cert status" to h.optString("cert_status"),
+                "SNI" to h.optString("tls_sni"),
+                "Host mode" to h.optString("host_mode"),
+            ).filter { it.second.isNotBlank() && it.second != "0" }
+            fields.forEach { (label, value) ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NxSurfaceHi)
+                        .clickable {
+                            clipboard.setText(AnnotatedString(value))
+                            toastCopied(ctx)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(label, color = NxMuted, fontSize = 12.sp, modifier = Modifier.width(110.dp))
+                    Text(value, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                    Text("Copy", color = NxGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            val probes = h.optJSONObject("probes")
+            if (probes != null && probes.length() > 0) {
+                Text("DNS probes", fontWeight = FontWeight.Bold, color = NxGreen)
+                ProbePills(probes)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(url))
+                        toastCopied(ctx)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(50.dp),
+                ) { Text("Copy URL", fontWeight = FontWeight.Bold) }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(50.dp),
+                ) { Text("Close") }
+            }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
@@ -1553,7 +1671,7 @@ private fun ImportNative(onStarted: () -> Unit) {
     var pickedPaths by remember { mutableStateOf<List<String>>(emptyList()) }
     var reading by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
-    var threads by remember { mutableStateOf(50f) }
+    var threads by remember { mutableStateOf(100f) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -1619,7 +1737,7 @@ private fun ImportNative(onStarted: () -> Unit) {
                 }
                 ProtocolPicker(selected) { selected = it }
                 Text("Threads — ${threads.toInt()}", color = NxMuted, fontSize = 12.sp)
-                Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..200f)
+                Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..300f)
                 Button(
                     onClick = {
                         if (pickedPaths.isEmpty()) return@Button
@@ -1666,7 +1784,7 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
     var external by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
-    var threads by remember { mutableStateOf(50f) }
+    var threads by remember { mutableStateOf(100f) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // Per-range selection (console parity): a provider can be expanded
@@ -1804,7 +1922,7 @@ private fun ProviderCidrNative(onStarted: () -> Unit) {
                     color = NxMuted, fontSize = 12.sp)
                 ProtocolPicker(selected) { selected = it }
                 Text("Threads — ${threads.toInt()}", color = NxMuted, fontSize = 12.sp)
-                Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..200f)
+                Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..300f)
                 Button(
                     onClick = {
                         busy = true; error = null

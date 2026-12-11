@@ -1199,6 +1199,19 @@ def scan_poll():
             "redirects": st.redirects, "other": st.other,
             "by_code": dict(st.by_code),
             "redirect_targets": dict(st.redirect_targets.most_common(5)),
+            "portal_redirects": sum(
+                count for target, count in st.redirect_targets.items()
+                if any(hint in str(target).lower() for hint in
+                       ("filter.ncnd", "ncnd.", "captive", "portal",
+                        "wdp.", "hotspot", "splash", "blocked", "filter."))
+            ),
+            "portal_target": next(
+                (str(t) for t, _c in st.redirect_targets.most_common(5)
+                 if any(hint in str(t).lower() for hint in
+                        ("filter.ncnd", "ncnd.", "captive", "portal",
+                         "wdp.", "hotspot", "splash", "blocked", "filter."))),
+                "",
+            ),
             "recent": list(scan.recent),
             "feed": feed,
             "elapsed": round(time.time() - scan.started, 1),
@@ -1658,7 +1671,7 @@ def dosu(keyword):
             root = fx._registrable_domain(host)
             if root:
                 roots[root] += 1
-        expand_roots = [r for r, _ in roots.most_common(5)]
+        expand_roots = [r for r, _ in roots.most_common(10)]
         found = set(hosts)
         for root in expand_roots:
             sub_sources = {
