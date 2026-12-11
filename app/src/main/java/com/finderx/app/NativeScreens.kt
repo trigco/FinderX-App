@@ -258,12 +258,13 @@ val NxGreen: Color get() = AppThemeState.accent
 internal val NxInk: Color get() = AppThemeState.text
 internal val NxOnAccent: Color get() = AppThemeState.onAccent
 internal val NxBg: Color
-    get() = lerp(AppThemeState.palette.bg, AppThemeState.accent, 0.035f)
+    get() = lerp(Color(0xFF050607), AppThemeState.accent, 0.045f)
 internal val NxSurface: Color
-    get() = lerp(AppThemeState.palette.surface, AppThemeState.accent, 0.05f)
+    get() = lerp(Color(0xFF0B0D0E), AppThemeState.accent, 0.10f)
 internal val NxSurfaceHi: Color
-    get() = lerp(AppThemeState.palette.surfaceHi, AppThemeState.accent, 0.09f)
-internal val NxBorder: Color get() = AppThemeState.palette.border
+    get() = lerp(Color(0xFF14181A), AppThemeState.accent, 0.16f)
+internal val NxBorder: Color
+    get() = lerp(Color(0xFF23282B), AppThemeState.accent, 0.22f)
 val NxGreenSoft: Color get() = AppThemeState.accentSoft
 internal val NxAmber = Color(0xFFF5A623)
 internal val NxBlue = Color(0xFF58A6FF)

@@ -1,5 +1,6 @@
-What's new in FinderX 1.6.0
+What's new in FinderX 1.6.1
 • Material tonal background - the whole app carries the theme colour.
 • Tool top bar is now a rounded sheet, matching the bottom nav.
 • Compact counts everywhere: 1k, 1.1k, 12k, 100k, 1M.
 • Start scan freeze fixed (tab pager removed).
+• Seed-based Material colour: every preset generates its full tonal palette.
