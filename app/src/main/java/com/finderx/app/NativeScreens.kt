@@ -98,6 +98,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -184,12 +185,12 @@ fun applyPalette(palette: FxPalette) {
  *  emphasis Medium - nothing else anywhere. */
 @Composable
 internal fun FxH1(text: String, modifier: Modifier = Modifier, color: Color = NxInk) {
-    Text(text, modifier, color = color, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)
+    Text(text, modifier, color = color, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp)
 }
 
 @Composable
 internal fun FxH2(text: String, modifier: Modifier = Modifier, color: Color = NxInk) {
-    Text(text, modifier, color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+    Text(text, modifier, color = color, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp)
 }
 
 @Composable
@@ -256,8 +257,10 @@ val NxGreen: Color get() = AppThemeState.accent
 internal val NxInk: Color get() = AppThemeState.text
 internal val NxOnAccent: Color get() = AppThemeState.onAccent
 internal val NxBg: Color get() = AppThemeState.palette.bg
-internal val NxSurface: Color get() = AppThemeState.palette.surface
-internal val NxSurfaceHi: Color get() = AppThemeState.palette.surfaceHi
+internal val NxSurface: Color
+    get() = lerp(AppThemeState.palette.surface, AppThemeState.accent, 0.05f)
+internal val NxSurfaceHi: Color
+    get() = lerp(AppThemeState.palette.surfaceHi, AppThemeState.accent, 0.09f)
 internal val NxBorder: Color get() = AppThemeState.palette.border
 val NxGreenSoft: Color get() = AppThemeState.accentSoft
 internal val NxAmber = Color(0xFFF5A623)

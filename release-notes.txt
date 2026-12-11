@@ -1,6 +1,6 @@
-What's new in FinderX 1.4.9
-• Provider CIDR ranges separated: IPv4 / IPv6 / Both selector, ranges listed in their own IPv4 and IPv6 sections - no more mixing.
-• Restart scan: after Stop or finish, one tap restarts the same scan from the beginning.
-• Stat pills wrap to the next line instead of breaking.
-• Material 3 tonal pills: colours harmonise with every palette and dynamic colour.
-• Fixed: Start scan could land on Settings - pager now stays locked on the tool page.
+What's new in FinderX 1.5.0
+• Material 3 Expressive colour: tonal surfaces that carry the accent, like Google apps.
+• Bigger expressive display type.
+• Fixed: Start scan could land on Settings.
+• Provider CIDR IPv4/IPv6 separated with family choice, Restart scan after Stop.
+• Responsive Material 3 tonal pills everywhere.
