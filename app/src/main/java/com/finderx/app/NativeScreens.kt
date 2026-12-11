@@ -71,8 +71,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateBottomPadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.animation.animateColorAsState
@@ -318,8 +316,10 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
         )
     }
     val enteredTools = remember { mutableSetOf<Int>() }
-    val navInset = WindowInsets.navigationBars.asPaddingValues()
-        .calculateBottomPadding()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val navInset = with(density) {
+        WindowInsets.navigationBars.getBottom(this).toDp()
+    }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
