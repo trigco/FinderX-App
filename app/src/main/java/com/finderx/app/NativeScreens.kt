@@ -590,16 +590,19 @@ internal fun FxField(
 @Composable
 fun CodeChip(code: String) {
     val n = code.toIntOrNull()
-    val (bg, fg) = when {
-        n != null && n in 200..299 -> NxGreenSoft to NxGreen
-        n != null && n in 300..399 -> Color(0xFF3A2C10) to NxAmber
-        n != null && n >= 400 -> Color(0xFF3A1712) to NxRed
-        code.contains("DNS") || code.contains("PTR") -> Color(0xFF12283D) to NxBlue
-        code.contains("TLS ok") -> NxGreenSoft to NxGreen
-        code.contains("timeout", ignoreCase = true) || code.contains("Reset") ->
-            Color(0xFF3A1712) to NxRed
-        else -> NxSurfaceHi to NxInk
+    // Material 3 tonal container: the semantic colour at low alpha on
+    // the surface, never a hard-coded dark fill - it stays harmonious
+    // on every palette and dynamic colour, like Google's own chips.
+    val fg = when {
+        n != null && n in 200..299 -> NxGreen
+        n != null && n in 300..399 -> NxAmber
+        n != null && n >= 400 -> NxRed
+        code.contains("DNS") || code.contains("PTR") -> NxBlue
+        code.contains("TLS ok") -> NxGreen
+        code.contains("timeout", ignoreCase = true) || code.contains("Reset") -> NxRed
+        else -> NxMuted
     }
+    val bg = fg.copy(alpha = 0.16f)
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
@@ -645,7 +648,7 @@ internal fun Kv(label: String, value: String, copyable: Boolean = false) {
 internal fun ErrorCard(error: String?) {
     if (error != null) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF2A1215)),
+            colors = CardDefaults.cardColors(containerColor = NxRed.copy(alpha = 0.12f)),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
