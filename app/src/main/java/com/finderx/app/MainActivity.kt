@@ -1161,12 +1161,17 @@ private fun FinderApp() {
         Tab.entries.size
     }
     LaunchedEffect(tab) {
-        if (pagerState.currentPage != tab.ordinal && !pagerState.isScrollInProgress) {
+        if (toolRoute == null && pagerState.currentPage != tab.ordinal && !pagerState.isScrollInProgress) {
             pagerState.animateScrollToPage(tab.ordinal)
         }
     }
     LaunchedEffect(pagerState.settledPage) {
-        tab = Tab.entries[pagerState.settledPage]
+        // While a tool page is open the pager is locked on Tools; a
+        // settled-page echo must never yank the user to another tab
+        // (Start scan landing on Settings).
+        if (toolRoute == null) {
+            tab = Tab.entries[pagerState.settledPage]
+        }
     }
     Scaffold(
         modifier = Modifier.blur(blurRadius.dp),
