@@ -69,6 +69,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateBottomPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -312,10 +318,14 @@ fun ToolsScreen(onOpen: (ToolDef) -> Unit) {
         )
     }
     val enteredTools = remember { mutableSetOf<Int>() }
+    val navInset = WindowInsets.navigationBars.asPaddingValues()
+        .calculateBottomPadding()
     LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp, top = 16.dp, end = 16.dp,
+            bottom = 96.dp + navInset,
+        ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
@@ -448,7 +458,12 @@ fun NativeToolScreen(
     onOpenConsole: () -> Unit,
     onOpenTool: (ToolDef) -> Unit = {},
 ) {
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .padding(bottom = 84.dp)
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()

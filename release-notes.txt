@@ -1,3 +1,4 @@
-What's new in FinderX 1.3.10
-• Swipe between tabs: drag left or right anywhere to move between Home, Tools, Console and Settings - the page follows your finger and settles on a soft spring, nav icon included. The edge back-swipe still works on gesture phones, and three-button phones swipe the same way.
-• Gentler Home: the harsh settle is gone - pages now ease past each other with a whisper of depth instead of punching in.
+What's new in FinderX 1.3.11
+• No more black band: pages now scroll beneath the bottom navigation sheet, so its rounded corners reveal content instead of a flat black strip - and bottom buttons never hide under the nav.
+• Update notification and sheet on open: the app checks for updates on every launch now, so the sheet appears by itself instead of waiting for a manual Settings check.
+• Real Material You: Dynamic color now themes the whole app from your wallpaper - background, surfaces and text, not just the accent. Android 12+.

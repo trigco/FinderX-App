@@ -65,6 +65,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.calculateTopPadding
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -164,10 +166,25 @@ private fun loadAccent(context: Context) {
     val wantDynamic = mode == "dynamic" ||
         (!hasMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
     if (wantDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // Full Material You: background, surfaces, borders and text all
+        // follow the wallpaper scheme (deepened toward black to keep
+        // the matte FinderX mood) - not just the accent.
         val dyn = androidx.compose.material3.dynamicDarkColorScheme(context)
         AppThemeState.dynamic = true
         AppThemeState.dynAccent = dyn.primary
         AppThemeState.dynSoft = dyn.secondaryContainer
+        AppThemeState.palette = FxPalette(
+            name = "Dynamic",
+            bg = lerp(dyn.background, Color.Black, 0.38f),
+            surface = lerp(dyn.surfaceContainerLow, Color.Black, 0.28f),
+            surfaceHi = lerp(dyn.surfaceContainerHigh, Color.Black, 0.18f),
+            border = dyn.outlineVariant.copy(alpha = 0.55f),
+            accent = dyn.primary,
+            soft = dyn.secondaryContainer,
+            muted = dyn.onSurfaceVariant,
+            text = dyn.onBackground,
+            onAccent = dyn.onPrimary,
+        )
         return
     }
     AppThemeState.dynamic = false
@@ -622,6 +639,7 @@ private fun updateItemIcon(text: String): Int {
         "settings" in t -> R.drawable.ic_nav_settings
         "home" in t -> R.drawable.ic_nav_home
         "swipe" in t -> R.drawable.ic_compare
+        "dynamic" in t || "material you" in t -> R.drawable.ic_sparkle
         "sheet" in t || "icon" in t || "design" in t || "theme" in t ||
             "palette" in t || "color" in t || "nav" in t -> R.drawable.ic_tool_palette
         "motion" in t || "animat" in t -> R.drawable.ic_bolt
@@ -1057,10 +1075,9 @@ private fun FinderApp() {
     }
 
     LaunchedEffect(Unit) {
-        val last = prefs.getLong("last_update_check", 0)
-        if (startRoute == "update" || System.currentTimeMillis() - last > 30 * 60 * 1000) {
-            runUpdateCheck(forced = startRoute == "update")
-        }
+        // Every cold start checks - a time gate here once hid a fresh
+        // release until a manual Settings check found it.
+        runUpdateCheck(forced = startRoute == "update")
     }
     LaunchedEffect(UpdatePrompt.requested) {
         if (UpdatePrompt.requested <= handledUpdateRequests) return@LaunchedEffect
@@ -1201,7 +1218,7 @@ private fun FinderApp() {
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(top = padding.calculateTopPadding())
                 .background(NxBg)
         ) {
             HorizontalPager(
@@ -1303,7 +1320,7 @@ private fun HomeScreen(onOpenTools: () -> Unit, onOpenTool: (ToolDef) -> Unit) {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1646,7 +1663,12 @@ private fun ConsoleScreen(fontSize: Float, onExitToHome: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .padding(bottom = 84.dp)
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1889,7 +1911,7 @@ private fun SettingsScreen(fontSize: Float, onFontSize: (Float) -> Unit) {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 124.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
