@@ -1644,14 +1644,154 @@ def dosu(keyword):
         # wayback/commoncrawl need a domain, OTX/DNSniffer need auth.
         sources = {
             "crt.sh": fx._dosu_crtsh, "urlscan": fx._dosu_urlscan,
+            "rapiddns": fx._dosu_rapiddns,
             "bing": fx._dosu_bing, "duckduckgo": fx._dosu_duckduckgo,
         }
         hosts, by_source, errors = _aggregate(sources, kw)
+        # Phase 2 - root expansion. A keyword lives inside root domains
+        # (robi.com.bd, facemarshal.com); expanding the top roots through
+        # the subdomain sources finds the siblings phase 1 cannot see
+        # (robi.facemarshal.com style hosts hide under their root).
+        from collections import Counter
+        roots = Counter()
+        for host in hosts:
+            root = fx._registrable_domain(host)
+            if root:
+                roots[root] += 1
+        expand_roots = [r for r, _ in roots.most_common(5)]
+        found = set(hosts)
+        for root in expand_roots:
+            sub_sources = {
+                "crt.sh": fx._src_crtsh, "hackertarget": fx._src_hackertarget,
+                "rapiddns": fx._src_rapiddns, "jldc": fx._src_jldc,
+                "certspotter": lambda arg: _src_certspotter(fx, arg),
+                "anubis": lambda arg: _src_anubis(fx, arg),
+            }
+            sub_hosts, _bs, _err = _aggregate(sub_sources, root)
+            # A root containing the keyword contributes all its
+            # subdomains; other roots only keyword-matching hosts.
+            keep = [h for h in sub_hosts if kw.lower() in root or kw.lower() in h]
+            new_hosts = [h for h in keep if h not in found]
+            found |= set(keep)
+            by_source["expand " + root] = len(new_hosts)
+        hosts = sorted(found)
         try:
             fx.add_history("Dosu Finder", kw, "%d found" % len(hosts))
         except Exception:  # noqa: BLE001
             pass
         return _j({"ok": True, "keyword": kw, "hosts": hosts, "by_source": by_source, "errors": errors})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def reverse_ip(ip):
+    """Domains sharing one IP - big providers host many domains per
+    address, so an IP result is a list, not a single name."""
+    try:
+        fx = _engine()
+        ip = ip.strip()
+        if not fx.is_ip(ip):
+            return _j({"ok": False, "error": "not an IP address"})
+
+        def hackertarget(_arg):
+            import requests as _rq
+            resp = _rq.get(
+                "https://api.hackertarget.com/reverseiplookup/",
+                params={"q": ip}, timeout=25)
+            hosts = set()
+            for line in resp.text.splitlines():
+                host = fx.clean_host(line.strip())
+                if host and "." in host and " " not in host:
+                    hosts.add(host)
+            return hosts
+
+        def urlscan(_arg):
+            import requests as _rq
+            resp = _rq.get(
+                "https://urlscan.io/api/v1/search/",
+                params={"q": "ip:" + ip, "size": 100}, timeout=25)
+            hosts = set()
+            for row in (resp.json() or {}).get("results", []):
+                domain = ((row.get("page") or {}).get("domain") or "").strip().lower()
+                if domain:
+                    hosts.add(domain)
+            return hosts
+
+        hosts, by_source, errors = _aggregate(
+            {"hackertarget": hackertarget, "urlscan": urlscan}, ip)
+        return _j({"ok": True, "ip": ip, "hosts": hosts[:1000],
+                   "total": len(hosts), "by_source": by_source,
+                   "errors": errors})
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+_PORTAL_HINTS = ("filter.ncnd", "ncnd.", "captive", "portal", "wdp.",
+                 "hotspot", "splash", "blocked", "filter.")
+
+
+def response_chain(url):
+    """Follow a redirect chain hop by hop - domain, status, resolved
+    IP, provider and portal markers per hop, so an ISP filter portal
+    in the middle of the chain is named instead of hidden."""
+    try:
+        import time as _time
+        from urllib.parse import urljoin, urlsplit
+        fx = _engine()
+        current = url.strip()
+        if "://" not in current:
+            current = "http://" + current
+        session = fx.new_session()
+        hops = []
+        visited = set()
+        verdict = ""
+        for _step in range(10):
+            if current in visited:
+                verdict = "loop"
+                break
+            visited.add(current)
+            parts = urlsplit(current)
+            host = fx.clean_host(parts.hostname or "")
+            ip = host if fx.is_ip(host) else (fx.resolve_v4(host) or "")
+            started = _time.time()
+            try:
+                resp = session.get(current, allow_redirects=False, timeout=12)
+                code = resp.status_code
+                location = resp.headers.get("Location", "")
+                server = resp.headers.get("Server", "")
+            except Exception as exc:  # noqa: BLE001
+                hops.append({"url": current, "host": host, "ip": ip,
+                             "code": 0, "error": str(exc)[:90],
+                             "portal": False, "provider": "", "server": "",
+                             "ms": int((_time.time() - started) * 1000)})
+                verdict = "error"
+                break
+            provider = ""
+            if ip and fx.is_ip(ip):
+                key = fx.RANGES.lookup(ip)
+                provider = fx.prov_name(key) if key else ""
+                try:
+                    ext = fx._provider_db_lookup(ip)
+                    if ext:
+                        provider = ext.get("name") or provider
+                except Exception:  # noqa: BLE001
+                    pass
+            portal = any(hint in host for hint in _PORTAL_HINTS)
+            hops.append({"url": current, "host": host, "ip": ip,
+                         "code": code, "location": location,
+                         "server": server, "provider": provider,
+                         "portal": portal,
+                         "ms": int((_time.time() - started) * 1000)})
+            if code in (301, 302, 303, 307, 308) and location:
+                current = urljoin(current, location)
+                continue
+            verdict = "portal" if portal else "final"
+            break
+        else:
+            verdict = "too-many-hops"
+        if any(h.get("portal") for h in hops) and verdict == "final":
+            verdict = "via-portal"
+        return _j({"ok": True, "hops": hops, "verdict": verdict})
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 

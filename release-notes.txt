@@ -1,4 +1,4 @@
-What's new in FinderX 1.3.14
-• Dosu fixed: keyword search works again - crt.sh and urlscan queries rebuilt, Bing and DuckDuckGo added, hundreds of hosts for a keyword like robi instead of an empty screen.
-• Source status chips: every Dosu/Subdomain search now shows what each source returned, and an honest 0-found message when all sources fail.
-• Wavy progress: the old segmented watchdog bar is gone - busy states now use the soft wavy progress everywhere.
+What's new in FinderX 1.4.0
+• Dosu deep expansion: keyword results now expand their top root domains through subdomain sources - robi went from 72 to 900+ hosts in testing, with RapidDNS added and crt.sh fallback.
+• Redirect chain follower: Response Analyzer now walks the whole chain hop by hop - status, IP, provider per hop - and marks ISP filter PORTAL hops in red.
+• Domains on this IP: reverse-IP lookup (HackerTarget + urlscan) lists the hundreds of domains sharing one address, with the shared-hosting caveat built in.

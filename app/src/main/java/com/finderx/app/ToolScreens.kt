@@ -608,6 +608,10 @@ internal fun ResponseNative() {
     var deepFilter by remember { mutableStateOf<String?>(null) }
     var chainText by remember { mutableStateOf<String?>(null) }
     var chainBusy by remember { mutableStateOf(false) }
+    var redirectChain by remember { mutableStateOf<JSONObject?>(null) }
+    var redirectBusy by remember { mutableStateOf(false) }
+    var reverseIp by remember { mutableStateOf<JSONObject?>(null) }
+    var reverseBusy by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -668,6 +672,7 @@ internal fun ResponseNative() {
                     onClick = {
                         busy = true; error = null; result = null; panels = emptyList()
                         deep = null; deepFilter = null; chainText = null
+                        redirectChain = null; reverseIp = null
                         job = scope.launch {
                             val clean = host.trim().substringAfter("://").substringBefore("/")
                             if (mode == "Deep scan") {
@@ -817,6 +822,124 @@ internal fun ResponseNative() {
                     if (res.optString("provider").isNotBlank()) Kv("Provider", res.optString("provider"))
                     if (res.optString("asn_holder").isNotBlank()) {
                         Kv("ASN", "${res.optString("asn")} · ${res.optString("asn_holder")}")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                if (!redirectBusy) {
+                                    redirectBusy = true
+                                    scope.launch {
+                                        val start = "${res.optString("scheme")}://${res.optString("host")}"
+                                        val r = api("response_chain", arrayOf(start))
+                                        redirectBusy = false
+                                        if (r.optBoolean("ok")) redirectChain = r
+                                        else error = r.optString("error", "chain failed")
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text(if (redirectBusy) "Following…" else "Follow redirect chain", fontSize = 12.sp) }
+                        if (res.optString("ip").isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (!reverseBusy) {
+                                        reverseBusy = true
+                                        scope.launch {
+                                            val r = api("reverse_ip", arrayOf(res.optString("ip")))
+                                            reverseBusy = false
+                                            if (r.optBoolean("ok")) reverseIp = r
+                                            else error = r.optString("error", "reverse lookup failed")
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                            ) { Text(if (reverseBusy) "Looking up…" else "Domains on this IP", fontSize = 12.sp) }
+                        }
+                    }
+                }
+            }
+            redirectChain?.let { chain ->
+                item {
+                    FxCard {
+                        Text("Redirect chain — ${chain.optString("verdict")}", fontWeight = FontWeight.Bold, color = NxGreen)
+                        val hops = chain.optJSONArray("hops")
+                        if (hops != null) {
+                            for (i in 0 until hops.length()) {
+                                val hop = hops.getJSONObject(i)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    CodeChip(hop.optInt("code").takeIf { it > 0 }?.toString() ?: "ERR")
+                                    Column(Modifier.weight(1f)) {
+                                        Text(hop.optString("host"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        Text(
+                                            listOf(hop.optString("ip"), hop.optString("provider"), hop.optString("server"), hop.optString("error"))
+                                                .filter { it.isNotBlank() }.joinToString(" · "),
+                                            color = NxMuted, fontSize = 11.sp,
+                                        )
+                                        if (hop.optString("location").isNotBlank()) {
+                                            Text("→ ${hop.optString("location")}", color = NxMuted, fontSize = 11.sp, maxLines = 2)
+                                        }
+                                    }
+                                    if (hop.optBoolean("portal")) {
+                                        Box(
+                                            Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(NxRed.copy(alpha = 0.18f))
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text("PORTAL", color = NxRed, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            "A PORTAL hop means the chain passed through an ISP filter/captive page - that hop is the network answering, not the site.",
+                            color = NxMuted, fontSize = 11.sp,
+                        )
+                    }
+                }
+            }
+            reverseIp?.let { rev ->
+                item {
+                    FxCard {
+                        Text(
+                            "${rev.optInt("total")} domains on ${rev.optString("ip")}",
+                            fontWeight = FontWeight.Bold, color = NxGreen,
+                        )
+                        val bs = rev.optJSONObject("by_source")
+                        if (bs != null) {
+                            Text(
+                                bs.keys().asSequence().map { k -> "$k · ${bs.optInt(k)}" }.joinToString("   "),
+                                color = NxMuted, fontSize = 11.sp,
+                            )
+                        }
+                        Text(
+                            "Shared hosting/CDN addresses carry many unrelated domains - presence on the same IP does not mean same owner.",
+                            color = NxMuted, fontSize = 11.sp,
+                        )
+                        val arr = rev.optJSONArray("hosts")
+                        if (arr != null) {
+                            val shown = (0 until minOf(arr.length(), 60)).map { arr.optString(it) }
+                            shown.forEach { domain ->
+                                Text(
+                                    domain,
+                                    fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            clipboard.setText(AnnotatedString(domain))
+                                            toastCopied(ctx)
+                                        }
+                                        .padding(vertical = 2.dp),
+                                )
+                            }
+                            if (arr.length() > shown.size) {
+                                Text("…and ${arr.length() - shown.size} more", color = NxMuted, fontSize = 11.sp)
+                            }
+                        }
                     }
                 }
             }
@@ -1340,6 +1463,7 @@ internal fun HostListNative(title: String, hint: String, button: String, apiFn: 
     var error by remember { mutableStateOf<String?>(null) }
     var hosts by remember { mutableStateOf<List<String>>(emptyList()) }
     var sourceChips by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
+    var sourceErrors by remember { mutableStateOf<List<String>>(emptyList()) }
     var searched by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
@@ -1362,7 +1486,7 @@ internal fun HostListNative(title: String, hint: String, button: String, apiFn: 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            busy = true; error = null; hosts = emptyList(); sourceChips = emptyList(); searched = false
+                            busy = true; error = null; hosts = emptyList(); sourceChips = emptyList(); sourceErrors = emptyList(); searched = false
                             job = scope.launch {
                                 val r = api(apiFn, arrayOf(query.trim()))
                                 busy = false
@@ -1373,6 +1497,10 @@ internal fun HostListNative(title: String, hint: String, button: String, apiFn: 
                                     val bs = r.optJSONObject("by_source")
                                     val errs = r.optJSONObject("errors")
                                     if (bs != null) {
+                                        if (errs != null) {
+                                            sourceErrors = errs.keys().asSequence()
+                                                .map { k -> "$k: ${errs.optString(k)}" }.toList()
+                                        }
                                         sourceChips = bs.keys().asSequence().map { k ->
                                             val failed = errs?.has(k) == true
                                             val label = if (failed) "$k · failed" else "$k · ${bs.optInt(k)}"
@@ -1426,6 +1554,9 @@ internal fun HostListNative(title: String, hint: String, button: String, apiFn: 
                                 )
                             }
                         }
+                    }
+                    sourceErrors.forEach { line ->
+                        Text(line, color = NxMuted, fontSize = 11.sp)
                     }
                 }
             }
