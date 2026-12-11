@@ -1,7 +1,5 @@
-What's new in FinderX 1.4.2
-• Portal 302 is not a hit: redirects landing on an ISP filter portal no longer count as found, even when the portal shares the target's domain. Scanner shows a red PORTAL INTERCEPTION banner with the count.
-• Hit detail dashboard: tap any hit for a full detail sheet - response, IP, provider, CDN, server, TLS, redirect - every row tap-to-copy.
-• Modern outcome pills: short labels with status dots - TLS ok, no HTTP instead of the long raw code.
-• Dosu deeper: top 10 roots expanded, Bing dork queries added.
-• Faster scans, nothing dropped: phase timeouts (connect 2s, TLS 3s, read full) so dead hosts fail fast; threads default 100, up to 300; elapsed time now shows m/h.
-• Every result tappable: Responses rows also open the detail dashboard with full live detail.
+What's new in FinderX 1.4.3
+• Pill fixes: long error labels shortened (Reset, TLS timeout), pills capped so rows never break; TLS ok pill is green now.
+• Responses tab keeps 1000 rows instead of 80.
+• Dosu faster: root expansion runs in parallel; searching time shows m/h.
+• Google dork button: Google blocks in-app scraping, so the dork opens in your browser where Google answers normally.

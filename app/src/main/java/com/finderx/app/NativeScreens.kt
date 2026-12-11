@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -594,7 +595,10 @@ fun CodeChip(code: String) {
         n != null && n in 300..399 -> Color(0xFF3A2C10) to NxAmber
         n != null && n >= 400 -> Color(0xFF3A1712) to NxRed
         code.contains("DNS") || code.contains("PTR") -> Color(0xFF12283D) to NxBlue
-        else -> NxSurfaceHi to Color(0xFFE6E6E6)
+        code.contains("TLS ok") -> NxGreenSoft to NxGreen
+        code.contains("timeout", ignoreCase = true) || code.contains("Reset") ->
+            Color(0xFF3A1712) to NxRed
+        else -> NxSurfaceHi to NxInk
     }
     Row(
         Modifier
@@ -676,7 +680,7 @@ internal fun BusyRow(busy: Boolean, label: String = "Working", onCancel: (() -> 
             )
             WavyProgress(wave, Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("$label… ${seconds}s", color = NxMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text("$label… ${formatEta(seconds)}", color = NxMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 if (onCancel != null) {
                     TextButton(onClick = onCancel) { Text("Cancel", color = NxRed, fontSize = 12.sp) }
                 }
@@ -1669,7 +1673,11 @@ fun StatusPill(label: String, kind: String) {
             .border(1.dp, c.copy(alpha = 0.4f), RoundedCornerShape(50))
             .padding(horizontal = 9.dp, vertical = 4.dp),
     ) {
-        Text(label, color = c, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+        Text(
+            label, color = c, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 150.dp),
+        )
     }
 }
 
@@ -1706,11 +1714,15 @@ fun shortOutcome(code: String): String = when (code) {
     "DNS_ERROR", "DNS_FAIL", "DNS_NO_ANSWER" -> "DNS failed"
     "TIMEOUT", "READ_TIMEOUT" -> "Timeout"
     "TLS_HANDSHAKED_NO_HTTP" -> "TLS ok, no HTTP"
-    else -> if (code.length > 14 && code.all { it.isUpperCase() || it == '_' || it.isDigit() }) {
-        code.split('_').joinToString(" ") { w -> w.lowercase() }
-            .replaceFirstChar { it.uppercase() }
-    } else {
-        code
+    else -> when {
+        code.contains("connection reset", ignoreCase = true) -> "Reset"
+        code.contains("handshake timeout", ignoreCase = true) -> "TLS timeout"
+        code.contains("timeout", ignoreCase = true) -> "Timeout"
+        code.contains("refused", ignoreCase = true) -> "Refused"
+        code.length > 14 && code.all { it.isUpperCase() || it == '_' || it.isDigit() } ->
+            code.split('_').joinToString(" ") { w -> w.lowercase() }
+                .replaceFirstChar { it.uppercase() }
+        else -> code
     }
 }
 

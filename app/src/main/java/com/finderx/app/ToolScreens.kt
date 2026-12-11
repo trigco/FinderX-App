@@ -1532,6 +1532,20 @@ internal fun HostListNative(title: String, hint: String, button: String, apiFn: 
                         colors = ButtonDefaults.buttonColors(containerColor = NxGreen, contentColor = NxOnAccent),
                         shape = RoundedCornerShape(12.dp),
                     ) { Text(button, fontWeight = FontWeight.Bold) }
+                    if (apiFn == "dosu" && query.isNotBlank()) {
+                        OutlinedButton(onClick = {
+                            // Google blocks in-app scraping (JS/captcha),
+                            // so the dork runs in the real browser where
+                            // Google answers normally.
+                            val dork = "site:*." + query.trim() + ".* OR inurl:" + query.trim()
+                            val uri = android.net.Uri.parse(
+                                "https://www.google.com/search?q=" +
+                                    java.net.URLEncoder.encode(dork, "UTF-8"))
+                            ctx.startActivity(
+                                Intent(Intent.ACTION_VIEW, uri)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }) { Text("Google dork") }
+                    }
                     if (hosts.isNotEmpty()) {
                         OutlinedButton(onClick = {
                             val intent = Intent(Intent.ACTION_SEND).apply {

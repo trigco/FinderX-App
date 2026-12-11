@@ -685,7 +685,7 @@ class _NativeScan:
         # each worker marks its current item in a thread-local, and the
         # stats bump hook pairs it with the outcome kind/code.
         import collections as _collections
-        self.recent = _collections.deque(maxlen=80)
+        self.recent = _collections.deque(maxlen=1000)
         self._local = threading.local()
         _orig_bump = self.stats.bump
 
@@ -1673,7 +1673,8 @@ def dosu(keyword):
                 roots[root] += 1
         expand_roots = [r for r, _ in roots.most_common(10)]
         found = set(hosts)
-        for root in expand_roots:
+
+        def expand_one(root):
             sub_sources = {
                 "crt.sh": fx._src_crtsh, "hackertarget": fx._src_hackertarget,
                 "rapiddns": fx._src_rapiddns, "jldc": fx._src_jldc,
@@ -1684,9 +1685,15 @@ def dosu(keyword):
             # A root containing the keyword contributes all its
             # subdomains; other roots only keyword-matching hosts.
             keep = [h for h in sub_hosts if kw.lower() in root or kw.lower() in h]
-            new_hosts = [h for h in keep if h not in found]
-            found |= set(keep)
-            by_source["expand " + root] = len(new_hosts)
+            return root, keep
+
+        # Roots expand in parallel - sequential expansion made Dosu
+        # take minutes on mobile data.
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            for root, keep in pool.map(expand_one, expand_roots):
+                new_hosts = [h for h in keep if h not in found]
+                found |= set(keep)
+                by_source["expand " + root] = len(new_hosts)
         hosts = sorted(found)
         try:
             fx.add_history("Dosu Finder", kw, "%d found" % len(hosts))
