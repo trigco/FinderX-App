@@ -745,7 +745,7 @@ class _NativeScan:
         self.executor = ThreadPoolExecutor(max_workers=self.threads)
         from concurrent.futures import wait, FIRST_COMPLETED
         idle_cap = max(60.0, float(fx.CFG.get("timeout", 5.0)) * 10)
-        window = max(64, self.threads * 8)
+        window = max(64, self.threads * 2)  # console run_scan parity
         pending = {}
         submitted = 0
         stream = pair_stream()
@@ -847,7 +847,7 @@ def scan_start(params_json, _skip=0, _spec=None):
         fx = _engine()
         params = json.loads(params_json)
         text = params.get("targets", "")
-        threads = max(1, min(300, int(params.get("threads", 50))))
+        threads = max(1, min(500, int(params.get("threads", 50))))
         endpoints = _endpoints_for(params.get("protocols"))
         if not endpoints:
             return _j({"ok": False, "error": "no protocols selected"})
@@ -887,7 +887,7 @@ def scan_start_file(path, protocols_json, threads, _skip=0, _spec=None):
                          "protocols": json.loads(protocols_json),
                          "threads": int(threads)}
         scan, err = _begin_scan(fx, target_set, endpoints,
-                                max(1, min(300, int(threads))), label,
+                                max(1, min(500, int(threads))), label,
                                 skip_first=int(_skip or 0), resume_spec=spec)
         if err:
             return _j({"ok": False, "error": err})
@@ -924,7 +924,7 @@ def scan_start_files(paths_json, protocols_json, threads, _skip=0, _spec=None):
                          "protocols": json.loads(protocols_json),
                          "threads": int(threads)}
         scan, err = _begin_scan(fx, merged, endpoints,
-                                max(1, min(300, int(threads))), label,
+                                max(1, min(500, int(threads))), label,
                                 skip_first=int(_skip or 0), resume_spec=spec)
         if err:
             return _j({"ok": False, "error": err})
@@ -1001,7 +1001,7 @@ def scan_start_providers(keys_json, protocols_json, threads, selections_json="",
                          "threads": int(threads),
                          "selections": selections}
         scan, err = _begin_scan(fx, merged, endpoints,
-                                max(1, min(300, int(threads))), label,
+                                max(1, min(500, int(threads))), label,
                                 skip_first=int(_skip or 0), resume_spec=spec)
         if err:
             return _j({"ok": False, "error": err})
@@ -1170,15 +1170,26 @@ def scan_export(fmt):
 
 
 def _scan_rate(scan):
-    """Live scan speed in checks per second (None while paused/settling)."""
+    """Live scan speed in checks per second (None while paused/settling).
+
+    Windowed over the last ~10s of poll samples, like the console's EWMA
+    rate - the old cumulative done/elapsed priced engine startup and DNS
+    warmup into the ETA for the whole scan."""
     try:
         st = scan.stats
         if st.done <= 0 or scan.pause_flag.is_set():
             return None
-        elapsed = time.time() - scan.started
-        if elapsed < 2:
+        now = time.time()
+        samples = getattr(scan, "_rate_samples", None)
+        if samples is None:
+            samples = scan._rate_samples = [(scan.started, 0)]
+        samples.append((now, st.done))
+        while len(samples) > 2 and samples[0][0] < now - 10.0:
+            samples.pop(0)
+        t0, d0 = samples[0]
+        if now - t0 < 2.0:
             return None
-        return round(st.done / elapsed, 1)
+        return round((st.done - d0) / (now - t0), 1)
     except Exception:  # noqa: BLE001
         return None
 
@@ -1192,33 +1203,29 @@ def _eta_seconds(scan):
         left = st.total - done_now
         if left <= 0 or st.done <= 0 or scan.pause_flag.is_set():
             return None
-        elapsed = time.time() - scan.started
-        if elapsed < 4:
-            return None
-        rate = st.done / elapsed
-        if rate <= 0:
+        rate = _scan_rate(scan)
+        if not rate or rate <= 0:
             return None
         return round(left / rate)
     except Exception:  # noqa: BLE001
         return None
 
 
-def scan_poll():
+def scan_poll(light=0):
+    """Progress snapshot. light=1 (notification service) returns counts
+    only - the full payload (recent rows + hits) is JSON-serialised under
+    the GIL on every poll, so polling it from two places every 700ms/3s
+    stole worker CPU on low-end phones. Full poll caps recent at the
+    newest 250 rows (deque still keeps 1000; recent_count is the true
+    count) and no longer regex-strips a feed the UI never renders."""
     try:
         scan = _scan
         if scan is None:
             return _j({"ok": True, "running": False, "done": 0, "total": 0, "hits": []})
         fx = scan.fx
-        with fx._HITS_LOCK:
-            hits = list(fx._HITS)
         st = scan.stats
-        import re as _re
-        feed = []
-        for line in list(st.feed)[:40]:
-            text = _re.sub(r"\x1b\[[0-9;]*m", "", str(line)).strip()
-            if text:
-                feed.append(text)
-        return _j({
+        spec = scan.resume_spec or {}
+        base = {
             "ok": True,
             "running": not scan.finished,
             "paused": bool(scan.pause_flag.is_set()) and not scan.finished,
@@ -1226,6 +1233,17 @@ def scan_poll():
             "done": scan.skip_first + st.done, "total": st.total,
             "hits_count": st.hits, "errors": st.errors,
             "redirects": st.redirects, "other": st.other,
+            "threads": scan.threads,
+            "protocols": spec.get("protocols") or [e[0] for e in scan.endpoints],
+            "elapsed": round(time.time() - scan.started, 1),
+            "eta_seconds": _eta_seconds(scan),
+            "rate_per_sec": _scan_rate(scan),
+        }
+        if light:
+            return _j(base)
+        with fx._HITS_LOCK:
+            hits = list(fx._HITS)
+        base.update({
             "by_code": dict(st.by_code),
             "redirect_targets": dict(st.redirect_targets.most_common(5)),
             "portal_redirects": sum(
@@ -1241,16 +1259,14 @@ def scan_poll():
                          "wdp.", "hotspot", "splash", "blocked", "filter."))),
                 "",
             ),
-            "recent": list(scan.recent),
-            "feed": feed,
-            "elapsed": round(time.time() - scan.started, 1),
-            "eta_seconds": _eta_seconds(scan),
-            "rate_per_sec": _scan_rate(scan),
+            "recent": list(scan.recent)[:250],
+            "recent_count": len(scan.recent),
+            "feed": [],
             "hits": hits[-300:],
         })
+        return _j(base)
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
-
 
 def scan_stop():
     try:
