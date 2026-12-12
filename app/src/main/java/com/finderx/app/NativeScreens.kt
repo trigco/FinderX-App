@@ -89,6 +89,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -260,6 +261,9 @@ internal val NxOnAccent: Color get() = AppThemeState.onAccent
 /** HCT tonal palette generated from the accent seed - the same
  *  colour science Material You uses, so every tone is a true
  *  Material tone of the seed, not a hand-mixed approximation. */
+private var hctCacheSeed: Int = 0
+private var hctCachePalette: com.google.android.material.color.utilities.TonalPalette? = null
+
 internal fun hctTone(tone: Int): Color {
     val seed = AppThemeState.accent
     val argb = android.graphics.Color.argb(
@@ -268,7 +272,12 @@ internal fun hctTone(tone: Int): Color {
         (seed.green * 255).toInt(),
         (seed.blue * 255).toInt(),
     )
-    val palette = com.google.android.material.color.utilities.TonalPalette.fromInt(argb)
+    // Cached per seed: these getters run on every recomposition, and
+    // regenerating a TonalPalette (HCT colour math) each access burned
+    // real CPU on low-end phones while a scan was polling.
+    val palette = hctCachePalette?.takeIf { hctCacheSeed == argb }
+        ?: com.google.android.material.color.utilities.TonalPalette.fromInt(argb)
+            .also { hctCacheSeed = argb; hctCachePalette = it }
     return Color(palette.tone(tone))
 }
 
@@ -826,15 +835,21 @@ private fun ScanNative() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
-    var targets by remember {
+    var targets by rememberSaveable {
         mutableStateOf(
             com.finderx.app.python.FinderSession.pendingText.also {
                 com.finderx.app.python.FinderSession.pendingText = null
             } ?: ""
         )
     }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
-    var threads by remember { mutableStateOf(100f) }
+    // Saveable: plain remember lost the protocol selection (and targets /
+    // threads) whenever the tool page was recreated - leaving and
+    // re-entering mid-scan reattached to the running scan showing
+    // "0 selected" with default threads.
+    var selectedList by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val selected: Set<String> get() = selectedList.toSet()
+    var threads by rememberSaveable { mutableStateOf(100f) }
+    var threadsTouched by rememberSaveable { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(0) }
@@ -847,7 +862,8 @@ private fun ScanNative() {
     var redirects by remember { mutableStateOf(0) }
     var otherCount by remember { mutableStateOf(0) }
     var recent by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var resultTab by remember { mutableStateOf("Hits") }
+    var resultTab by rememberSaveable { mutableStateOf("Hits") }
+    var recentCount by remember { mutableIntStateOf(0) }
     var selectedHit by remember { mutableStateOf<JSONObject?>(null) }
     var selectedResponse by remember { mutableStateOf<JSONObject?>(null) }
     var redirectSummary by remember { mutableStateOf("") }
@@ -874,9 +890,17 @@ private fun ScanNative() {
             hitsCount = p.optInt("hits_count"); errors = p.optInt("errors")
             paused = p.optBoolean("paused")
             redirects = p.optInt("redirects"); otherCount = p.optInt("other")
+            recentCount = p.optInt("recent_count", recent.size)
             val recentArr = p.optJSONArray("recent")
-            if (recentArr != null) {
-                recent = (0 until recentArr.length()).map { recentArr.getJSONObject(it) }
+            if (recentArr != null && recentArr.length() > 0) {
+                val first = recentArr.getJSONObject(0)
+                val curFirst = recent.firstOrNull()
+                if (recentArr.length() != recent.size ||
+                    curFirst?.optString("host") != first.optString("host") ||
+                    curFirst?.optString("code") != first.optString("code")
+                ) {
+                    recent = (0 until recentArr.length()).map { recentArr.getJSONObject(it) }
+                }
             }
             val rt = p.optJSONObject("redirect_targets")
             portalRedirects = p.optInt("portal_redirects")
@@ -889,7 +913,9 @@ private fun ScanNative() {
             etaSec = if (p.isNull("eta_seconds")) -1 else p.optInt("eta_seconds", -1)
             ratePerSec = if (p.isNull("rate_per_sec")) -1.0 else p.optDouble("rate_per_sec", -1.0)
             val arr = p.optJSONArray("hits")
-            if (arr != null) hits = (0 until arr.length()).map { arr.getJSONObject(it) }.reversed()
+            if (arr != null && arr.length() != hits.size) {
+                hits = (0 until arr.length()).map { arr.getJSONObject(it) }.reversed()
+            }
             if (!p.optBoolean("running")) {
                 running = false
                 break
@@ -901,8 +927,26 @@ private fun ScanNative() {
         val p = api("scan_poll", emptyArray())
         if (p.optBoolean("running")) {
             total = p.optInt("total")
+            if (selectedList.isEmpty()) {
+                val protos = p.optJSONArray("protocols")
+                if (protos != null) {
+                    selectedList = (0 until protos.length()).map { protos.optString(it) }
+                        .filter { it in PROTOCOLS }
+                }
+            }
+            if (!threadsTouched && p.optInt("threads") > 0) {
+                threads = p.optInt("threads").toFloat()
+            }
             running = true
         } else {
+            if (!threadsTouched) {
+                // Console parity: a threads value set in engine settings
+                // (CFG) is what the .py scan uses; the app slider used to
+                // ignore it and always start at 100.
+                val cfgThreads = api("settings_get", emptyArray())
+                    .optJSONObject("settings")?.optInt("threads") ?: 0
+                if (cfgThreads > 0) threads = cfgThreads.coerceIn(10, 500).toFloat()
+            }
             val ck = api("scan_checkpoint", emptyArray())
             if (ck.optBoolean("available")) checkpoint = ck
         }
@@ -983,9 +1027,13 @@ private fun ScanNative() {
                     }
                 }
                 Text("Protocols — ${selected.size} selected", color = NxMuted, fontSize = 12.sp)
-                FlowChips(PROTOCOLS, selected, multi = true) { picked -> selected = picked }
+                FlowChips(PROTOCOLS, selected, multi = true) { picked -> selectedList = picked.toList() }
                 Text("Threads — ${threads.toInt()}", color = NxMuted, fontSize = 12.sp)
-                Slider(value = threads, onValueChange = { threads = it }, valueRange = 10f..300f)
+                Slider(
+                    value = threads,
+                    onValueChange = { threads = it; threadsTouched = true },
+                    valueRange = 10f..500f,
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1183,7 +1231,7 @@ private fun ScanNative() {
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                if (tab == "Hits") "Hits (${formatCount(hitsCount)})" else "Responses (${formatCount(recent.size)})",
+                                if (tab == "Hits") "Hits (${formatCount(hitsCount)})" else "Responses (${formatCount(maxOf(recentCount, recent.size))})",
                                 fontWeight = FontWeight.Bold, fontSize = 13.sp,
                                 color = if (active) Color.Black else NxMuted,
                             )
@@ -1193,7 +1241,7 @@ private fun ScanNative() {
             }
         }
         if (resultTab == "Responses") {
-            items(recent) { row ->
+            itemsIndexed(recent, key = { i, row -> "$i-${row.optString("scheme")}-${row.optString("host")}-${row.optString("port")}" }) { _, row ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = NxSurface),
                     shape = RoundedCornerShape(16.dp),
@@ -1247,7 +1295,7 @@ private fun ScanNative() {
             }
         }
         if (resultTab == "Hits") {
-        items(hits) { h ->
+        itemsIndexed(hits, key = { i, h -> "$i-${h.optString("scheme")}-${h.optString("host")}-${h.optString("port")}" }) { _, h ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = NxSurface),
                 shape = RoundedCornerShape(16.dp),
@@ -1580,11 +1628,11 @@ internal fun FlowChips(
             val isSel = opt in selected
             val interaction = remember { MutableInteractionSource() }
             val chipBg by animateColorAsState(
-                if (isSel) NxGreen else NxSurfaceHi,
+                if (isSel) NxGreen.copy(alpha = 0.16f) else NxInk.copy(alpha = 0.06f),
                 animationSpec = tween(420, easing = FastOutSlowInEasing), label = "chipBg",
             )
             val chipBorder by animateColorAsState(
-                if (isSel) NxGreen else NxBorder.copy(alpha = 0.55f),
+                if (isSel) NxGreen.copy(alpha = 0.45f) else NxInk.copy(alpha = 0.14f),
                 animationSpec = tween(420, easing = FastOutSlowInEasing), label = "chipBorder",
             )
             Box(
@@ -1609,7 +1657,7 @@ internal fun FlowChips(
                     opt.uppercase(),
                     fontSize = 12.sp,
                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSel) NxOnAccent else NxInk,
+                    color = if (isSel) NxGreen else NxMuted,
                     maxLines = 1,
                 )
             }
@@ -2270,7 +2318,7 @@ private fun PortScanNative() {
                 }
             }
         }
-        items(hits) { h ->
+        itemsIndexed(hits, key = { i, h -> "$i-${h.optString("scheme")}-${h.optString("host")}-${h.optString("port")}" }) { _, h ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = NxSurface),
                 shape = RoundedCornerShape(14.dp),
