@@ -4,7 +4,7 @@ A network-recon toolkit for Android — scanner, DNS intelligence, CDN and
 provider discovery — with a fully native Material 3 interface and the
 original FinderX Python engine running underneath.
 
-**Current release: FinderX 1.6.2** (engine 6.0.48)
+**Current release: FinderX 1.6.3** (engine 6.0.54)
 **Download:** https://finderx.mominul.pro — always serves the latest build
 (arm64 and arm32 APKs). The app also updates itself in place.
 
@@ -105,6 +105,14 @@ Versioning is semantic and user-facing (`versionName`, e.g. `1.3.9`);
 
 ## Changelog
 
+- **1.6.3** — Scanner speed parity with the .py: console-sized
+  in-flight window, light progress polling (counts only for the
+  notification service, capped recent rows, no unused feed), windowed
+  rate/ETA instead of cumulative, engine-settings threads honoured,
+  slider up to 500, HCT palette cached. Protocol pills are tonal
+  Material 3 like the result pills. Protocol selection, targets and
+  threads survive leaving/re-entering the scanner mid-scan (restored
+  from the running scan on reattach).
 - **1.6.2** — HCT colour science: tones generated from the seed
   with Material colour utilities, like Material You itself.
 - **1.6.1** — Seed-based tonal colour: background, surfaces and
