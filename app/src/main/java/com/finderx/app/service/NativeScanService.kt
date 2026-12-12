@@ -52,7 +52,7 @@ class NativeScanService : Service() {
                 var running = false
                 var text = ""
                 try {
-                    val raw = NativeApi.call(applicationContext, "scan_poll")
+                    val raw = NativeApi.call(applicationContext, "scan_poll", 1) // light: counts only
                     val p = JSONObject(raw)
                     running = p.optBoolean("running", false)
                     if (running) {
