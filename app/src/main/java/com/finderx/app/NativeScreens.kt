@@ -847,7 +847,7 @@ private fun ScanNative() {
     // re-entering mid-scan reattached to the running scan showing
     // "0 selected" with default threads.
     var selectedList by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val selected: Set<String> get() = selectedList.toSet()
+    val selected: Set<String> = selectedList.toSet()
     var threads by rememberSaveable { mutableStateOf(100f) }
     var threadsTouched by rememberSaveable { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
