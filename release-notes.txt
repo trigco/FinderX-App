@@ -1,7 +1,5 @@
-What's new in FinderX 1.6.2
-• Material tonal background - the whole app carries the theme colour.
-• Tool top bar is now a rounded sheet, matching the bottom nav.
-• Compact counts everywhere: 1k, 1.1k, 12k, 100k, 1M.
-• Start scan freeze fixed (tab pager removed).
-• Seed-based Material colour: every preset generates its full tonal palette.
-• HCT colour science palette generation from the seed colour.
+What's new in FinderX 1.6.3
+• Scanner speed: parity with the main .py scan - lighter progress polling, honest live rate and ETA.
+• Threads: engine-settings value honoured, slider now goes to 500.
+• Protocol pills: soft tonal Material 3, matching the Hits / Redirects pills.
+• Selection kept: protocols, targets and threads no longer reset when you leave and return mid-scan.
